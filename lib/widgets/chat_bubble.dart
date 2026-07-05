@@ -1,0 +1,308 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:just_audio/just_audio.dart';
+import '../core/theme/app_theme.dart';
+import '../models/chat_message.dart';
+
+class ChatBubble extends StatelessWidget {
+  final ChatMessage message;
+  final bool isMe;
+  final VoidCallback? onOptions;
+  final String senderPhotoUrl;
+  final String senderName;
+
+  const ChatBubble({
+    super.key,
+    required this.message,
+    required this.isMe,
+    this.onOptions,
+    this.senderPhotoUrl = '',
+    this.senderName = '',
+  });
+
+  List<Widget> _buildTicks() {
+    if (message.read) {
+      // Double tick — blue, read
+      return [
+        const SizedBox(width: 4),
+        Stack(
+          children: [
+            Icon(Icons.check, size: 12, color: Colors.lightBlueAccent),
+            Padding(
+              padding: const EdgeInsets.only(left: 5),
+              child: Icon(Icons.check, size: 12, color: Colors.lightBlueAccent),
+            ),
+          ],
+        ),
+      ];
+    }
+    // Single tick — white/muted, sent but not read
+    return [
+      const SizedBox(width: 4),
+      Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.7)),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final time = message.sentAt != null ? DateFormat('HH:mm').format(message.sentAt!) : '';
+
+    final bubble = Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.65),
+      decoration: BoxDecoration(
+        color: isMe ? AppColors.sent : AppColors.received,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(isMe ? 18 : 4),
+          bottomRight: Radius.circular(isMe ? 4 : 18),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (message.mediaType == 'image' && message.mediaUrl.isNotEmpty)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(message.mediaUrl, width: 200, fit: BoxFit.cover),
+            ),
+          if (message.mediaType == 'video' && message.mediaUrl.isNotEmpty)
+            _VideoThumb(url: message.mediaUrl),
+          if (message.mediaType == 'audio' && message.mediaUrl.isNotEmpty)
+            _AudioPlayer(url: message.mediaUrl),
+          if (message.mediaType == 'doc' && message.mediaUrl.isNotEmpty)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.insert_drive_file_outlined, color: Colors.white70, size: 20),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    message.mediaUrl.split('/').last.split('?').first,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, decoration: TextDecoration.underline),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          if (message.text.isNotEmpty) ...[
+            if (message.mediaUrl.isNotEmpty) const SizedBox(height: 6),
+            Text(message.text, style: const TextStyle(color: Colors.white, fontSize: 15)),
+          ],
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (message.edited)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Text('edited',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 10)),
+                ),
+              if (time.isNotEmpty)
+                Text(time,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 10)),
+              if (isMe) ..._buildTicks(),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final dotsBtn = onOptions != null
+        ? GestureDetector(
+            onTap: onOptions,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Icon(Icons.more_vert,
+                  size: 18, color: AppColors.mutedText.withValues(alpha: 0.7)),
+            ),
+          )
+        : const SizedBox(width: 26);
+
+    final avatar = Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        image: senderPhotoUrl.isNotEmpty
+            ? DecorationImage(image: NetworkImage(senderPhotoUrl), fit: BoxFit.cover)
+            : null,
+        color: AppColors.mutedText,
+      ),
+      child: senderPhotoUrl.isEmpty
+          ? Center(
+              child: Text(
+                senderName.isNotEmpty ? senderName[0].toUpperCase() : '?',
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            )
+          : null,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: isMe
+            ? [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    bubble,
+                    Positioned(bottom: -10, right: 0, child: avatar),
+                  ],
+                ),
+                const SizedBox(width: 4),
+                dotsBtn,
+              ]
+            : [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    bubble,
+                    Positioned(bottom: -10, left: 0, child: avatar),
+                  ],
+                ),
+                const SizedBox(width: 4),
+                dotsBtn,
+              ],
+      ),
+    );
+  }
+}
+
+// Video thumbnail with play icon overlay
+class _VideoThumb extends StatelessWidget {
+  final String url;
+  const _VideoThumb({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.network(
+            // Cloudinary auto-generates a thumbnail by replacing /video/upload/ with /video/upload/so_0/
+            url.replaceFirst('/video/upload/', '/video/upload/so_0/').replaceAll(RegExp(r'\.\w+$'), '.jpg'),
+            width: 200,
+            height: 130,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Container(
+              width: 200,
+              height: 130,
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+        ),
+      ],
+    );
+  }
+}
+
+// Inline audio player with play/pause + progress
+class _AudioPlayer extends StatefulWidget {
+  final String url;
+  const _AudioPlayer({required this.url});
+
+  @override
+  State<_AudioPlayer> createState() => _AudioPlayerState();
+}
+
+class _AudioPlayerState extends State<_AudioPlayer> {
+  late final AudioPlayer _player;
+  bool _playing = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _player = AudioPlayer();
+    _player.setUrl(widget.url).then((_) {
+      if (mounted) setState(() => _duration = _player.duration ?? Duration.zero);
+    });
+    _player.positionStream.listen((p) {
+      if (mounted) setState(() => _position = p);
+    });
+    _player.playerStateStream.listen((s) {
+      if (mounted) setState(() => _playing = s.playing);
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = _duration.inMilliseconds > 0
+        ? _position.inMilliseconds / _duration.inMilliseconds
+        : 0.0;
+    return SizedBox(
+      width: 200,
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => _playing ? _player.pause() : _player.play(),
+            child: Icon(
+              _playing ? Icons.pause_circle_filled : Icons.play_circle_filled,
+              color: Colors.white,
+              size: 32,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinearProgressIndicator(
+                  value: progress.clamp(0.0, 1.0),
+                  backgroundColor: Colors.white24,
+                  valueColor: const AlwaysStoppedAnimation(Colors.white),
+                  minHeight: 3,
+                ),
+                const SizedBox(height: 3),
+                Text(_fmt(_position), style: const TextStyle(color: Colors.white70, fontSize: 10)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
