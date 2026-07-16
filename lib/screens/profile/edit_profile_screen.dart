@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/constants/app_constants.dart';
+import '../../data/countries.dart';
 import '../../models/app_user.dart';
 import '../../services/cloudinary_service.dart';
 import '../../services/firestore_service.dart';
@@ -29,7 +30,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _zip;
   late final TextEditingController _bio;
 
-  String? _sex, _hobby, _habit, _status;
+  String? _sex, _hobby, _habit, _status, _country;
   String? _photoUrl;
   Uint8List? _localImageBytes;
   bool _saving = false;
@@ -52,6 +53,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _hobby = u.hobby.isNotEmpty ? u.hobby : null;
     _habit = u.habit.isNotEmpty ? u.habit : null;
     _status = u.status.isNotEmpty ? u.status : null;
+    _country = u.country.isNotEmpty ? u.country : null;
   }
 
   Future<void> _pickAndUpload() async {
@@ -102,6 +104,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'hobby': _hobby ?? '',
         'habit': _habit ?? '',
         'status': _status ?? '',
+        'country': _country ?? '',
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -135,6 +138,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               CustomTextField(controller: _occupation, label: 'Occupation', icon: Icons.work_outline),
               _dropdown('Sex', _sex, ProfileOptions.sex, (v) => setState(() => _sex = v)),
               CustomTextField(controller: _city, label: 'City', icon: Icons.location_city_outlined),
+              _countryPicker(),
               CustomTextField(controller: _zip, label: 'Zip', icon: Icons.markunread_mailbox_outlined),
               _dropdown('Hobby', _hobby, ProfileOptions.hobbies, (v) => setState(() => _hobby = v)),
               _dropdown('Habit', _habit, ProfileOptions.habits, (v) => setState(() => _habit = v)),
@@ -172,6 +176,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ? const Icon(Icons.add_a_photo, size: 40, color: AppColors.maroon)
                   : null,
         ),
+      ),
+    );
+  }
+
+  Widget _countryPicker() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: DropdownButtonFormField<String>(
+        initialValue: _country,
+        decoration: const InputDecoration(labelText: 'Country', prefixIcon: Icon(Icons.flag_outlined)),
+        items: kCountries
+            .map((c) => DropdownMenuItem(value: c.name, child: Text('${c.flag}  ${c.name}')))
+            .toList(),
+        onChanged: (v) => setState(() => _country = v),
       ),
     );
   }

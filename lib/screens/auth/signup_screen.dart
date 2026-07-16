@@ -4,6 +4,7 @@ import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/primary_button.dart';
+import 'verify_email_screen.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -38,6 +39,11 @@ class _SignupScreenState extends State<SignupScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
+      await FirebaseAuth.instance.currentUser?.sendEmailVerification();
+      if (mounted) {
+        Navigator.pushReplacement(context,
+            MaterialPageRoute(builder: (_) => const VerifyEmailScreen()));
+      }
     } on FirebaseAuthException catch (e) {
       setState(() => _error = e.message ?? 'Could not create account.');
     } finally {
@@ -71,14 +77,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Icon(Icons.favorite_rounded, color: AppColors.pink, size: 44),
-              const SizedBox(height: 8),
-              const Text('Create Account',
-                  style: TextStyle(
-                      color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text('Join EverMoor today',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 13)),
+              Image.asset('assets/images/EVERMOOR.png', height: 110, fit: BoxFit.contain),
               const SizedBox(height: 28),
               Expanded(
                 child: Container(

@@ -1,16 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_user.dart';
 import '../../models/chat_message.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/cloudinary_service.dart';
 import '../../services/firestore_service.dart';
+import '../../utils/attachment_validator.dart';
 import '../../widgets/chat_bubble.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -30,6 +31,9 @@ class _ChatScreenState extends State<ChatScreen> {
   late final String _chatId;
   bool _isRecording = false;
   bool _isSendingMedia = false;
+  final _recordSecondsController = StreamController<int>.broadcast();
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
 
   @override
   void initState() {
@@ -44,7 +48,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.dispose();
     _scrollController.dispose();
     _recorder.dispose();
+    _recordTimer?.cancel();
+    _recordSecondsController.close();
     super.dispose();
+  }
+
+  bool _sameDay(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return false;
+    return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
   void _showMessageOptions(ChatMessage msg) {
@@ -142,13 +153,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 icon: Icons.image_outlined,
                 label: 'Image',
                 color: Colors.pinkAccent,
-                onTap: () { Navigator.pop(context); _pickMedia(ImageSource.gallery, 'image'); },
-              ),
-              _AttachOption(
-                icon: Icons.videocam_outlined,
-                label: 'Video',
-                color: Colors.deepPurpleAccent,
-                onTap: () { Navigator.pop(context); _pickMedia(ImageSource.gallery, 'video'); },
+                onTap: () { Navigator.pop(context); _pickImage(); },
               ),
               _AttachOption(
                 icon: Icons.insert_drive_file_outlined,
@@ -163,29 +168,46 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<void> _pickMedia(ImageSource source, String type) async {
-    final picker = ImagePicker();
-    final XFile? file = type == 'image'
-        ? await picker.pickImage(source: source, imageQuality: 80)
-        : await picker.pickVideo(source: source);
+  void _snack(String msg) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(msg)));
+
+  Future<void> _pickImage() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
     if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final error = AttachmentValidator.validate(bytes.length, 'image');
+    if (error != null) { _snack(error); return; }
     setState(() => _isSendingMedia = true);
-    final url = await CloudinaryService.uploadFile(File(file.path), type);
-    setState(() => _isSendingMedia = false);
+    final url = await CloudinaryService.uploadImage(file);
+    if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
     await _firestore.sendMessage(
       myUid: _myUid, otherUid: widget.otherUser.uid,
-      text: '', mediaUrl: url, mediaType: type,
+      text: '', mediaUrl: url, mediaType: 'image',
     );
     _scrollToBottom();
   }
 
   Future<void> _pickDoc() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.any);
-    if (result == null || result.files.single.path == null) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'],
+      withData: true,
+    );
+    if (result == null) return;
+    final f = result.files.single;
+    final sizeBytes = f.size;
+    final error = AttachmentValidator.validate(sizeBytes, 'doc');
+    if (error != null) { _snack(error); return; }
     setState(() => _isSendingMedia = true);
-    final url = await CloudinaryService.uploadFile(File(result.files.single.path!), 'raw');
-    setState(() => _isSendingMedia = false);
+    String? url;
+    if (f.bytes != null) {
+      // web — bytes available directly
+      url = await CloudinaryService.uploadBytes(f.bytes!, f.name, 'raw');
+    } else if (f.path != null) {
+      url = await CloudinaryService.uploadFile(File(f.path!), 'raw');
+    }
+    if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
     await _firestore.sendMessage(
       myUid: _myUid, otherUid: widget.otherUser.uid,
@@ -194,21 +216,52 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
-  Future<void> _startRecording() async {
-    if (!await _recorder.hasPermission()) return;
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-    setState(() => _isRecording = true);
+  Future<void> _openRecorder() async {
+    if (!await _recorder.hasPermission()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone permission denied')),
+        );
+      }
+      return;
+    }
+    // On web, path is ignored — record package uses MediaRecorder API internally
+    const path = 'audio_recording.m4a';
+    await _recorder.start(
+      const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1),
+      path: path,
+    );
+    _recordSeconds = 0;
+    _recordSecondsController.add(0);
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _recordSeconds++;
+      _recordSecondsController.add(_recordSeconds);
+    });
+    if (mounted) setState(() => _isRecording = true);
   }
 
-  Future<void> _stopAndSendRecording() async {
-    final path = await _recorder.stop();
-    setState(() => _isRecording = false);
-    if (path == null) return;
-    setState(() => _isSendingMedia = true);
-    final url = await CloudinaryService.uploadFile(File(path), 'video'); // Cloudinary uses 'video' for audio
-    setState(() => _isSendingMedia = false);
+  Future<void> _cancelRecording() async {
+    _recordTimer?.cancel();
+    await _recorder.stop();
+    if (mounted) setState(() => _isRecording = false);
+  }
+
+  Future<void> _sendRecording() async {
+    _recordTimer?.cancel();
+    final recordedPath = await _recorder.stop();
+    if (mounted) setState(() { _isRecording = false; _isSendingMedia = true; });
+    if (recordedPath == null || !mounted) {
+      if (mounted) setState(() => _isSendingMedia = false);
+      return;
+    }
+    String? url;
+    // On web recordedPath is a blob URL — upload via http directly
+    if (recordedPath.startsWith('blob:')) {
+      url = await CloudinaryService.uploadFromUrl(recordedPath, 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a');
+    } else {
+      url = await CloudinaryService.uploadFile(File(recordedPath), 'video');
+    }
+    if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
     await _firestore.sendMessage(
       myUid: _myUid, otherUid: widget.otherUser.uid,
@@ -285,19 +338,25 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemBuilder: (context, i) {
                     final msg = messages[i];
                     final myProfile = context.read<AppAuthProvider>().profile;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: ChatBubble(
-                        message: msg,
-                        isMe: msg.senderId == _myUid,
-                        onOptions: () => _showMessageOptions(msg),
-                        senderPhotoUrl: msg.senderId == _myUid
-                            ? (myProfile?.photoUrl ?? '')
-                            : widget.otherUser.photoUrl,
-                        senderName: msg.senderId == _myUid
-                            ? (myProfile?.fullName ?? '')
-                            : widget.otherUser.fullName,
-                      ),
+                    final showDate = i == 0 || !_sameDay(messages[i - 1].sentAt, msg.sentAt);
+                    return Column(
+                      children: [
+                        if (showDate) _DateSeparator(date: msg.sentAt),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ChatBubble(
+                            message: msg,
+                            isMe: msg.senderId == _myUid,
+                            onOptions: () => _showMessageOptions(msg),
+                            senderPhotoUrl: msg.senderId == _myUid
+                                ? (myProfile?.photoUrl ?? '')
+                                : widget.otherUser.photoUrl,
+                            senderName: msg.senderId == _myUid
+                                ? (myProfile?.fullName ?? '')
+                                : widget.otherUser.fullName,
+                          ),
+                        ),
+                      ],
                     );
                   },
                 );
@@ -316,66 +375,117 @@ class _ChatScreenState extends State<ChatScreen> {
                       padding: EdgeInsets.only(bottom: 6),
                       child: LinearProgressIndicator(),
                     ),
-                  if (_isRecording)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.fiber_manual_record, color: Colors.red, size: 12),
-                          const SizedBox(width: 6),
-                          Text('Recording...', style: TextStyle(color: AppColors.mutedText, fontSize: 13)),
-                        ],
-                      ),
-                    ),
                   Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(30),
                       boxShadow: glowShadow(blur: 6, spread: 0.5),
                     ),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.add_circle_outline, color: AppColors.pink),
-                          onPressed: _showAttachmentSheet,
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _controller,
-                            decoration: const InputDecoration(
-                              hintText: 'Type a message...',
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-                            ),
-                            onSubmitted: (_) => _send(),
+                    child: _isRecording
+                        ? Row(
+                            children: [
+                              const SizedBox(width: 16),
+                              const Icon(Icons.mic, color: Colors.red, size: 20),
+                              const SizedBox(width: 8),
+                              StreamBuilder<int>(
+                                stream: _recordSecondsController.stream,
+                                initialData: 0,
+                                builder: (_, snap) {
+                                  final s = snap.data ?? 0;
+                                  final label =
+                                      '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+                                  return Text(label,
+                                      style: const TextStyle(
+                                          color: Colors.red,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16));
+                                },
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: _cancelRecording,
+                                child: const Text('Cancel',
+                                    style: TextStyle(color: AppColors.mutedText)),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.send, color: AppColors.pink),
+                                onPressed: _sendRecording,
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline,
+                                    color: AppColors.pink),
+                                onPressed: _showAttachmentSheet,
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: _controller,
+                                  decoration: const InputDecoration(
+                                    hintText: 'Type a message...',
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 14),
+                                  ),
+                                  onSubmitted: (_) => _send(),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.mic_none,
+                                    color: AppColors.mutedText),
+                                onPressed: _openRecorder,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.send, color: AppColors.pink),
+                                onPressed: _send,
+                              ),
+                            ],
                           ),
-                        ),
-                        GestureDetector(
-                          onLongPressStart: (_) => _startRecording(),
-                          onLongPressEnd: (_) => _stopAndSendRecording(),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Icon(
-                              _isRecording ? Icons.mic : Icons.mic_none,
-                              color: _isRecording ? Colors.red : AppColors.mutedText,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.send, color: AppColors.pink),
-                          onPressed: _send,
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Date separator ────────────────────────────────────────────────────────
+
+class _DateSeparator extends StatelessWidget {
+  final DateTime? date;
+  const _DateSeparator({this.date});
+
+  String _label() {
+    if (date == null) return '';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(date!.year, date!.month, date!.day);
+    if (day == today) return 'Today';
+    if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    return '${date!.day.toString().padLeft(2, '0')}/${date!.month.toString().padLeft(2, '0')}/${date!.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          const Expanded(child: Divider()),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(_label(),
+                style: const TextStyle(color: AppColors.mutedText, fontSize: 12, fontWeight: FontWeight.w500)),
+          ),
+          const Expanded(child: Divider()),
         ],
       ),
     );

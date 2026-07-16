@@ -29,6 +29,15 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _chatsStream = _firestore.watchMyChats(_myUid);
   }
 
+  String _formatThreadTime(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(dt.year, dt.month, dt.day);
+    if (day == today) return DateFormat('HH:mm').format(dt);
+    if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    return DateFormat('dd/MM/yyyy').format(dt);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -71,7 +80,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       children: [
                         if (chat.lastMessageAt != null)
                           Text(
-                            DateFormat('HH:mm').format(chat.lastMessageAt!),
+                            _formatThreadTime(chat.lastMessageAt!),
                             style: const TextStyle(color: AppColors.mutedText, fontSize: 11),
                           ),
                         if (chat.unreadCount > 0 && chat.lastSenderId != _myUid) ...[

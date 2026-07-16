@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
+import '../data/countries.dart';
 import '../models/app_user.dart';
 
 class ProfileCard extends StatelessWidget {
@@ -146,20 +147,43 @@ class ProfileCard extends StatelessWidget {
                                 color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
 
-                    // Name
-                    Text(
-                      user.fullName.isNotEmpty ? user.fullName : user.username,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        height: 1.1,
-                        shadows: [Shadow(blurRadius: 12, color: Colors.black45)],
-                      ),
+                    // Name + country flag
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            user.fullName.isNotEmpty ? user.fullName : user.username,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                              height: 1.1,
+                              shadows: [Shadow(blurRadius: 12, color: Colors.black45)],
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (user.country.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                            ),
+                            child: Text(
+                              flagForCountry(user.country),
+                              style: const TextStyle(fontSize: 18),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 6),
 
-                    // Age + city row
+                    // Age + city + country row
                     Row(
                       children: [
                         if (user.age != null) ...[
@@ -173,9 +197,23 @@ class ProfileCard extends StatelessWidget {
                           const Icon(Icons.location_on_outlined, color: Colors.white70, size: 14),
                           const SizedBox(width: 4),
                           Flexible(
-                            child: Text(user.city,
-                                style: const TextStyle(color: Colors.white70, fontSize: 13),
-                                overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              user.country.isNotEmpty
+                                  ? '${user.city}, ${user.country}'
+                                  : user.city,
+                              style: const TextStyle(color: Colors.white70, fontSize: 13),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ] else if (user.country.isNotEmpty) ...[
+                          const Icon(Icons.location_on_outlined, color: Colors.white70, size: 14),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${flagForCountry(user.country)}  ${user.country}',
+                              style: const TextStyle(color: Colors.white70, fontSize: 13),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
                       ],

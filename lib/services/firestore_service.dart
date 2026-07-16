@@ -4,6 +4,7 @@ import '../core/constants/app_constants.dart';
 import '../models/app_user.dart';
 import '../models/chat_message.dart';
 import '../models/chat_thread.dart';
+import '../models/discover_filters.dart';
 
 /// Every read/write to Firestore lives here so screens never talk to
 /// `FirebaseFirestore.instance` directly. Data model (see README section
@@ -38,6 +39,20 @@ class FirestoreService {
               .map(AppUser.fromDoc)
               .toList(),
         );
+  }
+
+  Stream<List<AppUser>> watchFilteredFeed(String myUid, DiscoverFilters filters) {
+    Query<Map<String, dynamic>> q = _users;
+    if (filters.gender != null) q = q.where('sex', isEqualTo: filters.gender);
+    if (filters.country != null) q = q.where('country', isEqualTo: filters.country);
+    // Only add orderBy when no equality filters to avoid needing composite index
+    if (!filters.isActive) q = q.orderBy('createdAt', descending: true);
+    return q.snapshots().map(
+      (snap) => snap.docs
+          .where((d) => d.id != myUid)
+          .map(AppUser.fromDoc)
+          .toList(),
+    );
   }
 
   Stream<AppUser?> watchUser(String uid) {

@@ -14,10 +14,10 @@ class FriendsScreen extends StatefulWidget {
   State<FriendsScreen> createState() => _FriendsScreenState();
 }
 
-class _FriendsScreenState extends State<FriendsScreen> {
+class _FriendsScreenState extends State<FriendsScreen> with SingleTickerProviderStateMixin {
   late final FirestoreService _firestore;
-  late final Stream<List<AppUser>> _friendsStream;
   late final String _myUid;
+  late final TabController _tabController;
   String _query = '';
 
   @override
@@ -25,10 +25,16 @@ class _FriendsScreenState extends State<FriendsScreen> {
     super.initState();
     _firestore = FirestoreService();
     _myUid = context.read<AppAuthProvider>().firebaseUser!.uid;
-    _friendsStream = _firestore.watchFriends(_myUid);
+    _tabController = TabController(length: 2, vsync: this);
   }
 
-  void _showMenu(BuildContext context, AppUser friend) {
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _showMenu(BuildContext context, AppUser user, {bool canFollow = false}) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -46,7 +52,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               title: const Text('See Profile'),
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileScreen(uid: friend.uid)));
+                Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileScreen(uid: user.uid)));
               },
             ),
             ListTile(
@@ -54,21 +60,94 @@ class _FriendsScreenState extends State<FriendsScreen> {
               title: const Text('Message'),
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUser: friend)));
+                Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUser: user)));
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.person_remove_outlined, color: Colors.red),
-              title: const Text('Remove Friend', style: TextStyle(color: Colors.red)),
-              onTap: () async {
-                Navigator.pop(context);
-                await _firestore.toggleFollow(_myUid, friend.uid);
-              },
-            ),
+            if (canFollow)
+              ListTile(
+                leading: const Icon(Icons.person_add_outlined, color: AppColors.maroon),
+                title: const Text('Follow Back'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _firestore.toggleFollow(_myUid, user.uid);
+                },
+              ),
             const SizedBox(height: 8),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildList(Stream<List<AppUser>> stream, String emptyMsg, {bool canFollow = false}) {
+    return StreamBuilder<List<AppUser>>(
+      stream: stream,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: AppColors.pink));
+        }
+        var users = snapshot.data ?? [];
+        if (_query.isNotEmpty) {
+          users = users
+              .where((u) => u.fullName.toLowerCase().contains(_query) || u.username.toLowerCase().contains(_query))
+              .toList();
+        }
+        if (users.isEmpty) {
+          return Center(child: Text(emptyMsg, style: const TextStyle(color: AppColors.mutedText), textAlign: TextAlign.center));
+        }
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: softShadow(),
+          ),
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            itemCount: users.length,
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 80),
+            itemBuilder: (context, i) {
+              final user = users[i];
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: Container(
+                  decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: glowShadow(blur: 10, spread: 1)),
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: AppColors.maroon.withValues(alpha: 0.1),
+                    backgroundImage: user.photoUrl.isNotEmpty ? NetworkImage(user.photoUrl) : null,
+                    child: user.photoUrl.isEmpty
+                        ? Text(user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : '?',
+                            style: const TextStyle(color: AppColors.maroon, fontWeight: FontWeight.bold))
+                        : null,
+                  ),
+                ),
+                title: Text(
+                  user.fullName.isNotEmpty ? user.fullName : user.username,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                ),
+                subtitle: Text(
+                  user.city.isNotEmpty ? user.city : user.username,
+                  style: const TextStyle(color: AppColors.mutedText, fontSize: 13),
+                ),
+                trailing: GestureDetector(
+                  onTap: () => _showMenu(context, user, canFollow: canFollow),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.maroon,
+                      boxShadow: glowShadow(blur: 8, spread: 0),
+                    ),
+                    child: const Icon(Icons.more_vert, color: AppColors.pink, size: 20),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -84,13 +163,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
             children: [
               const Text('Friends', style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: AppColors.maroon)),
               const SizedBox(height: 16),
-              // Search bar
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       decoration: InputDecoration(
-                        hintText: 'Search friends...',
+                        hintText: 'Search...',
                         filled: true,
                         fillColor: Colors.white,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -111,78 +189,31 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 ],
               ),
               const SizedBox(height: 16),
+              TabBar(
+                controller: _tabController,
+                labelColor: AppColors.maroon,
+                unselectedLabelColor: AppColors.mutedText,
+                indicatorColor: AppColors.pink,
+                tabs: const [
+                  Tab(text: 'Followers'),
+                  Tab(text: 'Liked You'),
+                ],
+              ),
+              const SizedBox(height: 12),
               Expanded(
-                child: StreamBuilder<List<AppUser>>(
-                  stream: _friendsStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator(color: AppColors.pink));
-                    }
-                    var friends = snapshot.data ?? [];
-                    if (_query.isNotEmpty) {
-                      friends = friends
-                          .where((f) => f.fullName.toLowerCase().contains(_query) || f.username.toLowerCase().contains(_query))
-                          .toList();
-                    }
-                    if (friends.isEmpty) {
-                      return const Center(child: Text('No friends yet — follow someone back from Home!', style: TextStyle(color: AppColors.mutedText)));
-                    }
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: softShadow(),
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        itemCount: friends.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1, indent: 80),
-                        itemBuilder: (context, i) {
-                          final friend = friends[i];
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            leading: Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: glowShadow(blur: 10, spread: 1),
-                              ),
-                              child: CircleAvatar(
-                                radius: 28,
-                                backgroundColor: AppColors.maroon.withValues(alpha: 0.1),
-                                backgroundImage: friend.photoUrl.isNotEmpty ? NetworkImage(friend.photoUrl) : null,
-                                child: friend.photoUrl.isEmpty
-                                    ? Text(friend.fullName.isNotEmpty ? friend.fullName[0].toUpperCase() : '?',
-                                        style: const TextStyle(color: AppColors.maroon, fontWeight: FontWeight.bold))
-                                    : null,
-                              ),
-                            ),
-                            title: Text(
-                              friend.fullName.isNotEmpty ? friend.fullName : friend.username,
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                            ),
-                            subtitle: Text(
-                              friend.city.isNotEmpty ? friend.city : friend.username,
-                              style: const TextStyle(color: AppColors.mutedText, fontSize: 13),
-                            ),
-                            trailing: GestureDetector(
-                              onTap: () => _showMenu(context, friend),
-                              child: Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.maroon,
-                                  boxShadow: glowShadow(blur: 8, spread: 0),
-                                ),
-                                child: const Icon(Icons.more_vert, color: AppColors.pink, size: 20),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    );
-                  },
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildList(
+                      _firestore.watchFollowers(_myUid),
+                      'Nobody follows you yet.',
+                      canFollow: true,
+                    ),
+                    _buildList(
+                      _firestore.watchLikedBy(_myUid),
+                      'Nobody has liked your profile yet.',
+                    ),
+                  ],
                 ),
               ),
             ],

@@ -5,6 +5,7 @@ import '../../services/auth_service.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/primary_button.dart';
 import 'signup_screen.dart';
+import 'forgot_password_screen.dart';
 
 class SigninScreen extends StatefulWidget {
   const SigninScreen({super.key});
@@ -51,15 +52,7 @@ class _SigninScreenState extends State<SigninScreen> {
           child: Column(
             children: [
               const SizedBox(height: 48),
-              // Logo / brand
-              const Icon(Icons.favorite_rounded, color: AppColors.pink, size: 56),
-              const SizedBox(height: 12),
-              const Text('EverMoor',
-                  style: TextStyle(
-                      color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold, letterSpacing: 1)),
-              const SizedBox(height: 6),
-              Text('Find your connection',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 14)),
+              Image.asset('assets/images/EVERMOOR.png', height: 130, fit: BoxFit.contain),
               const SizedBox(height: 40),
 
               // Card
@@ -106,7 +99,17 @@ class _SigninScreenState extends State<SigninScreen> {
                           ],
                           const SizedBox(height: 28),
                           PrimaryButton(label: 'Sign In', loading: _loading, onPressed: _submit),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () => Navigator.push(context,
+                                  MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
+                              child: const Text('Forgot password?',
+                                  style: TextStyle(color: AppColors.pink, fontSize: 13)),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
