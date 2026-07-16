@@ -2,7 +2,9 @@
 set -e
 
 echo ">>> Installing Flutter 3.44.1"
-git clone https://github.com/flutter/flutter.git --depth 1 --branch 3.44.1 _flutter
+if [ ! -d "_flutter" ]; then
+  git clone https://github.com/flutter/flutter.git --depth 1 --branch 3.44.1 _flutter
+fi
 export PATH="$PATH:$(pwd)/_flutter/bin"
 flutter config --enable-web
 
