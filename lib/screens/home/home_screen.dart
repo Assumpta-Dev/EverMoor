@@ -98,50 +98,36 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Row 1: logo + welcome name ──────────────────────
+                  // ── Row 1: logo + Hi name + icons on same line ──────
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Image.asset(
                         'assets/images/EVERMOOR.png',
-                        height: 40,
+                        height: 34,
                         fit: BoxFit.contain,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           welcomeName.isEmpty
                               ? 'Discover'
-                              : 'Welcome, $welcomeName 👋',
+                              : 'Hi, $welcomeName 👋',
                           style: const TextStyle(
-                            fontSize: 22,
+                            fontSize: 20,
                             fontWeight: FontWeight.bold,
                             color: AppColors.maroon,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  // ── Row 2: subtitle + icons ──────────────────────────
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Discover & find your connection',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.mutedText,
-                          ),
-                        ),
-                      ),
+                      const SizedBox(width: 8),
                       // Boost button
                       GestureDetector(
                         onTap: _showBoostAd,
                         child: Container(
-                          width: 40,
-                          height: 40,
-                          margin: const EdgeInsets.only(right: 8),
+                          width: 38,
+                          height: 38,
                           decoration: BoxDecoration(
                             color: AppColors.pink,
                             shape: BoxShape.circle,
@@ -150,16 +136,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: const Icon(
                             Icons.bolt_rounded,
                             color: Colors.white,
-                            size: 22,
+                            size: 20,
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       // Filter button
                       GestureDetector(
                         onTap: _openFilterSheet,
                         child: Container(
-                          width: 40,
-                          height: 40,
+                          width: 38,
+                          height: 38,
                           decoration: BoxDecoration(
                             color: _filters.isActive
                                 ? AppColors.maroon
@@ -178,16 +165,29 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
-                      // Active filter chip
-                      if (_filters.isActive) ...[
-                        const SizedBox(width: 8),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  // ── Row 2: subtitle + active filter chip ────────────
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Discover & find your connection',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.mutedText,
+                          ),
+                        ),
+                      ),
+                      if (_filters.isActive)
                         GestureDetector(
-                          onTap: () =>
-                              setState(() => _filters = const DiscoverFilters()),
+                          onTap: () => setState(
+                              () => _filters = const DiscoverFilters()),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 6,
+                              vertical: 4,
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.pink.withValues(alpha: 0.15),
@@ -203,21 +203,20 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _filterLabel(),
                                   style: const TextStyle(
                                     color: AppColors.maroon,
-                                    fontSize: 12,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 const SizedBox(width: 4),
                                 const Icon(
                                   Icons.close,
-                                  size: 14,
+                                  size: 12,
                                   color: AppColors.maroon,
                                 ),
                               ],
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ],
