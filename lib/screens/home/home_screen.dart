@@ -79,8 +79,13 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final myUid = context.watch<AppAuthProvider>().firebaseUser?.uid;
+    final profile = context.watch<AppAuthProvider>().profile;
     final firestore = FirestoreService();
     if (myUid == null) return const SizedBox.shrink();
+
+    final welcomeName = profile?.firstName.isNotEmpty == true
+        ? profile!.firstName
+        : profile?.username ?? '';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -101,19 +106,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           fit: BoxFit.contain,
                         ),
                         const SizedBox(width: 10),
-                        const Column(
+                        Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Discover',
-                              style: TextStyle(
-                                fontSize: 28,
+                              welcomeName.isEmpty
+                                  ? 'Discover'
+                                  : 'Welcome, $welcomeName 👋',
+                              style: const TextStyle(
+                                fontSize: 22,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.maroon,
                               ),
                             ),
-                            Text(
-                              'Find your connection',
+                            const Text(
+                              'Discover & find your connection',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: AppColors.mutedText,

@@ -112,6 +112,22 @@ class AuthService {
     }
   }
 
+  /// Returns true if a Firestore profile exists for [email].
+  /// Checks the users collection directly — no side effects, no deprecated APIs.
+  Future<bool> emailExists(String email) async {
+    try {
+      final snap = await _db
+          .collection(FirestoreCollections.users)
+          .where('email', isEqualTo: email.trim().toLowerCase())
+          .limit(1)
+          .get();
+      return snap.docs.isNotEmpty;
+    } catch (_) {
+      // On any error, fall back to a generic message rather than mislead.
+      return true;
+    }
+  }
+
   Future<void> signOut() => _auth.signOut();
 
   Future<void> sendPasswordReset(String email) {

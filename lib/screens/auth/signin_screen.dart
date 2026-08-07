@@ -34,24 +34,32 @@ class _SigninScreenState extends State<SigninScreen> {
         password: _passwordController.text,
       );
     } on FirebaseAuthException catch (e) {
-      // Map common Firebase auth errors to clear, human-friendly messages.
-      final message = switch (e.code) {
-        'invalid-email' =>
-          'That email address is not valid. Please check it and try again.',
-        'user-not-found' =>
-          'No account found with that email. Please check the email or sign up.',
-        'wrong-password' || 'invalid-login-credentials' =>
-          'Incorrect password. Please double-check your password and try again.',
-        'invalid-credential' =>
-          'Incorrect email or password. Please try again.',
-        'too-many-requests' =>
-          'Too many sign-in attempts. Please wait a moment and try again.',
-        'network-request-failed' =>
-          'No internet connection. Please check your connection and try again.',
-        'account-disabled' =>
-          'This account has been deleted and can no longer be used.',
-        _ => e.message ?? 'Could not sign in. Please try again.',
-      };
+      String message;
+      if (e.code == 'invalid-credential' ||
+          e.code == 'user-not-found' ||
+          e.code == 'invalid-login-credentials') {
+        // Firebase collapses user-not-found + wrong-password into
+        // invalid-credential. Check if the email actually exists so we
+        // can give a precise message.
+        final exists = await _authService.emailExists(_emailController.text);
+        message = exists
+            ? 'Incorrect password. Please double-check your password and try again.'
+            : 'No account found with that email. Please sign up or check the email you entered.';
+      } else {
+        message = switch (e.code) {
+          'invalid-email' =>
+            'That email address is not valid. Please check it and try again.',
+          'wrong-password' =>
+            'Incorrect password. Please double-check your password and try again.',
+          'too-many-requests' =>
+            'Too many sign-in attempts. Please wait a moment and try again.',
+          'network-request-failed' =>
+            'No internet connection. Please check your connection and try again.',
+          'account-disabled' =>
+            'This account has been deleted and can no longer be used.',
+          _ => e.message ?? 'Could not sign in. Please try again.',
+        };
+      }
       setState(() => _error = message);
     } finally {
       if (mounted) setState(() => _loading = false);
