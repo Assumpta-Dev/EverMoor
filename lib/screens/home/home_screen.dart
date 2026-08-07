@@ -95,125 +95,131 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 20, 16, 4),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Image.asset(
-                          'assets/images/EVERMOOR.png',
-                          height: 40,
-                          fit: BoxFit.contain,
+                  // ── Row 1: logo + welcome name ──────────────────────
+                  Row(
+                    children: [
+                      Image.asset(
+                        'assets/images/EVERMOOR.png',
+                        height: 40,
+                        fit: BoxFit.contain,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          welcomeName.isEmpty
+                              ? 'Discover'
+                              : 'Welcome, $welcomeName 👋',
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.maroon,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              welcomeName.isEmpty
-                                  ? 'Discover'
-                                  : 'Welcome, $welcomeName 👋',
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.maroon,
-                              ),
-                            ),
-                            const Text(
-                              'Discover & find your connection',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.mutedText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  // Boost button — watch a rewarded ad to boost your profile
-                  GestureDetector(
-                    onTap: _showBoostAd,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.pink,
-                        shape: BoxShape.circle,
-                        boxShadow: glowShadow(blur: 14, spread: 1),
-                      ),
-                      child: const Icon(
-                        Icons.bolt_rounded,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  // Filter button — glows pink when filters are active
-                  GestureDetector(
-                    onTap: _openFilterSheet,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _filters.isActive
-                            ? AppColors.maroon
-                            : Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: _filters.isActive
-                            ? glowShadow(blur: 14, spread: 1)
-                            : softShadow(),
-                      ),
-                      child: Icon(
-                        Icons.tune_rounded,
-                        color: _filters.isActive
-                            ? AppColors.pink
-                            : AppColors.maroon,
-                        size: 22,
-                      ),
-                    ),
-                  ),
-                  // Active filter chips
-                  if (_filters.isActive) ...[
-                    const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _filters = const DiscoverFilters()),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.pink.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: AppColors.pink.withValues(alpha: 0.4),
+                  const SizedBox(height: 6),
+                  // ── Row 2: subtitle + icons ──────────────────────────
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Discover & find your connection',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.mutedText,
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _filterLabel(),
-                              style: const TextStyle(
-                                color: AppColors.maroon,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.close,
-                              size: 14,
-                              color: AppColors.maroon,
-                            ),
-                          ],
+                      ),
+                      // Boost button
+                      GestureDetector(
+                        onTap: _showBoostAd,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.pink,
+                            shape: BoxShape.circle,
+                            boxShadow: glowShadow(blur: 14, spread: 1),
+                          ),
+                          child: const Icon(
+                            Icons.bolt_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      // Filter button
+                      GestureDetector(
+                        onTap: _openFilterSheet,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: _filters.isActive
+                                ? AppColors.maroon
+                                : Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: _filters.isActive
+                                ? glowShadow(blur: 14, spread: 1)
+                                : softShadow(),
+                          ),
+                          child: Icon(
+                            Icons.tune_rounded,
+                            color: _filters.isActive
+                                ? AppColors.pink
+                                : AppColors.maroon,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      // Active filter chip
+                      if (_filters.isActive) ...[
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () =>
+                              setState(() => _filters = const DiscoverFilters()),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.pink.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: AppColors.pink.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _filterLabel(),
+                                  style: const TextStyle(
+                                    color: AppColors.maroon,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.close,
+                                  size: 14,
+                                  color: AppColors.maroon,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
