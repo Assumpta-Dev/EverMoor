@@ -10,6 +10,9 @@ class ChatMessage {
   final List<String> deletedFor;
   final String mediaUrl;
   final String mediaType; // 'image' | 'video' | 'doc' | 'audio' | ''
+  final String replyToId;
+  final String replyToText;
+  final String replyToSender;
 
   const ChatMessage({
     required this.id,
@@ -21,6 +24,9 @@ class ChatMessage {
     this.deletedFor = const [],
     this.mediaUrl = '',
     this.mediaType = '',
+    this.replyToId = '',
+    this.replyToText = '',
+    this.replyToSender = '',
   });
 
   factory ChatMessage.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -35,6 +41,9 @@ class ChatMessage {
       deletedFor: List<String>.from(data['deletedFor'] ?? []),
       mediaUrl: data['mediaUrl'] ?? '',
       mediaType: data['mediaType'] ?? '',
+      replyToId: data['replyToId'] ?? '',
+      replyToText: data['replyToText'] ?? '',
+      replyToSender: data['replyToSender'] ?? '',
     );
   }
 

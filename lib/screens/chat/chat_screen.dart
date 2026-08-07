@@ -31,6 +31,7 @@ class _ChatScreenState extends State<ChatScreen> {
   late final String _chatId;
   bool _isRecording = false;
   bool _isSendingMedia = false;
+  ChatMessage? _replyTo;
   final _recordSecondsController = StreamController<int>.broadcast();
   int _recordSeconds = 0;
   Timer? _recordTimer;
@@ -70,15 +71,32 @@ class _ChatScreenState extends State<ChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 8),
-            Container(width: 40, height: 4,
-                decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
             const SizedBox(height: 12),
-            // Sender: edit + delete for everyone
+            // Reply — available for everyone
+            ListTile(
+              leading: const Icon(Icons.reply_rounded, color: AppColors.maroon),
+              title: const Text('Reply'),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _replyTo = msg);
+              },
+            ),
             if (isSender) ...[
               ListTile(
                 leading: const Icon(Icons.edit_outlined, color: AppColors.maroon),
                 title: const Text('Edit message'),
-                onTap: () { Navigator.pop(context); _editMessage(msg); },
+                onTap: () {
+                  Navigator.pop(context);
+                  _editMessage(msg);
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
@@ -89,7 +107,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 },
               ),
             ],
-            // Receiver: delete for me only
             if (!isSender)
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: Colors.red),
@@ -126,9 +143,18 @@ class _ChatScreenState extends State<ChatScreen> {
             onPressed: () async {
               final newText = editController.text.trim();
               if (newText.isNotEmpty && newText != msg.text) {
-                await _firestore.editMessage(_chatId, msg.id, newText);
+                try {
+                  await _firestore.editMessage(_chatId, msg.id, newText);
+                  if (mounted) Navigator.pop(context);
+                } catch (e) {
+                  if (mounted) {
+                    Navigator.pop(context);
+                    _snack('Failed to edit message. Please try again.');
+                  }
+                }
+              } else {
+                if (mounted) Navigator.pop(context);
               }
-              if (mounted) Navigator.pop(context);
             },
             child: const Text('Save', style: TextStyle(color: AppColors.pink)),
           ),
@@ -168,8 +194,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _snack(String msg) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(msg)));
+  void _snack(String msg) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
   Future<void> _pickImage() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
@@ -181,10 +207,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final url = await CloudinaryService.uploadImage(file);
     if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
-    await _firestore.sendMessage(
-      myUid: _myUid, otherUid: widget.otherUser.uid,
-      text: '', mediaUrl: url, mediaType: 'image',
-    );
+    await _firestore.sendMessage(myUid: _myUid, otherUid: widget.otherUser.uid, text: '', mediaUrl: url, mediaType: 'image');
     _scrollToBottom();
   }
 
@@ -196,41 +219,28 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (result == null) return;
     final f = result.files.single;
-    final sizeBytes = f.size;
-    final error = AttachmentValidator.validate(sizeBytes, 'doc');
+    final error = AttachmentValidator.validate(f.size, 'doc');
     if (error != null) { _snack(error); return; }
     setState(() => _isSendingMedia = true);
     String? url;
     if (f.bytes != null) {
-      // web — bytes available directly
       url = await CloudinaryService.uploadBytes(f.bytes!, f.name, 'raw');
     } else if (f.path != null) {
       url = await CloudinaryService.uploadFile(File(f.path!), 'raw');
     }
     if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
-    await _firestore.sendMessage(
-      myUid: _myUid, otherUid: widget.otherUser.uid,
-      text: '', mediaUrl: url, mediaType: 'doc',
-    );
+    await _firestore.sendMessage(myUid: _myUid, otherUid: widget.otherUser.uid, text: '', mediaUrl: url, mediaType: 'doc');
     _scrollToBottom();
   }
 
   Future<void> _openRecorder() async {
     if (!await _recorder.hasPermission()) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Microphone permission denied')),
-        );
-      }
+      if (mounted) _snack('Microphone permission denied');
       return;
     }
-    // On web, path is ignored — record package uses MediaRecorder API internally
     const path = 'audio_recording.m4a';
-    await _recorder.start(
-      const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1),
-      path: path,
-    );
+    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1), path: path);
     _recordSeconds = 0;
     _recordSecondsController.add(0);
     _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -255,7 +265,6 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     String? url;
-    // On web recordedPath is a blob URL — upload via http directly
     if (recordedPath.startsWith('blob:')) {
       url = await CloudinaryService.uploadFromUrl(recordedPath, 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a');
     } else {
@@ -264,9 +273,20 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() => _isSendingMedia = false);
     if (url == null || !mounted) return;
     await _firestore.sendMessage(
-      myUid: _myUid, otherUid: widget.otherUser.uid,
-      text: '', mediaUrl: url, mediaType: 'audio',
+      myUid: _myUid,
+      otherUid: widget.otherUser.uid,
+      text: '',
+      mediaUrl: url,
+      mediaType: 'audio',
+      replyToId: _replyTo?.id ?? '',
+      replyToText: _replyTo?.text.isNotEmpty == true ? _replyTo!.text : (_replyTo?.mediaType ?? ''),
+      replyToSender: _replyTo != null
+          ? (_replyTo!.senderId == _myUid
+              ? (context.read<AppAuthProvider>().profile?.fullName ?? 'You')
+              : widget.otherUser.fullName)
+          : '',
     );
+    setState(() => _replyTo = null);
     _scrollToBottom();
   }
 
@@ -283,10 +303,29 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
+    final reply = _replyTo;
+    setState(() => _replyTo = null);
     _controller.clear();
-    await _firestore.sendMessage(myUid: _myUid, otherUid: widget.otherUser.uid, text: text);
+    await _firestore.sendMessage(
+      myUid: _myUid,
+      otherUid: widget.otherUser.uid,
+      text: text,
+      replyToId: reply?.id ?? '',
+      replyToText: reply?.text.isNotEmpty == true ? reply!.text : (reply?.mediaType ?? ''),
+      replyToSender: reply != null
+          ? (reply.senderId == _myUid
+              ? (context.read<AppAuthProvider>().profile?.fullName ?? 'You')
+              : widget.otherUser.fullName)
+          : '',
+    );
     _scrollToBottom();
   }
+
+  // Shared no-hover style for all input bar icon buttons
+  static final _noHoverStyle = ButtonStyle(
+    overlayColor: WidgetStateProperty.all(Colors.transparent),
+    splashFactory: NoSplash.splashFactory,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -305,9 +344,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   : null,
             ),
             const SizedBox(width: 12),
-            Text(widget.otherUser.fullName.isNotEmpty
-                ? widget.otherUser.fullName
-                : widget.otherUser.username),
+            Text(widget.otherUser.fullName.isNotEmpty ? widget.otherUser.fullName : widget.otherUser.username),
           ],
         ),
       ),
@@ -348,6 +385,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             message: msg,
                             isMe: msg.senderId == _myUid,
                             onOptions: () => _showMessageOptions(msg),
+                            onReply: () => setState(() => _replyTo = msg),
                             senderPhotoUrl: msg.senderId == _myUid
                                 ? (myProfile?.photoUrl ?? '')
                                 : widget.otherUser.photoUrl,
@@ -370,6 +408,43 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_replyTo != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.maroon.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(16),
+                        border: const Border(left: BorderSide(color: AppColors.pink, width: 3)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _replyTo!.senderId == _myUid ? 'You' : widget.otherUser.fullName,
+                                  style: const TextStyle(color: AppColors.pink, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _replyTo!.text.isNotEmpty ? _replyTo!.text : '📎 ${_replyTo!.mediaType}',
+                                  style: const TextStyle(color: AppColors.mutedText, fontSize: 12),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => setState(() => _replyTo = null),
+                            child: const Icon(Icons.close, size: 18, color: AppColors.mutedText),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_isSendingMedia)
                     const Padding(
                       padding: EdgeInsets.only(bottom: 6),
@@ -395,19 +470,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                   final label =
                                       '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
                                   return Text(label,
-                                      style: const TextStyle(
-                                          color: Colors.red,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16));
+                                      style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16));
                                 },
                               ),
                               const Spacer(),
                               TextButton(
                                 onPressed: _cancelRecording,
-                                child: const Text('Cancel',
-                                    style: TextStyle(color: AppColors.mutedText)),
+                                child: const Text('Cancel', style: TextStyle(color: AppColors.mutedText)),
                               ),
                               IconButton(
+                                style: _noHoverStyle,
                                 icon: const Icon(Icons.send, color: AppColors.pink),
                                 onPressed: _sendRecording,
                               ),
@@ -416,8 +488,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         : Row(
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.add_circle_outline,
-                                    color: AppColors.pink),
+                                style: _noHoverStyle,
+                                icon: const Icon(Icons.add_circle_outline, color: AppColors.pink),
                                 onPressed: _showAttachmentSheet,
                               ),
                               Expanded(
@@ -429,18 +501,18 @@ class _ChatScreenState extends State<ChatScreen> {
                                     enabledBorder: InputBorder.none,
                                     focusedBorder: InputBorder.none,
                                     filled: false,
-                                    contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 4, vertical: 14),
+                                    contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 14),
                                   ),
                                   onSubmitted: (_) => _send(),
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(Icons.mic_none,
-                                    color: AppColors.mutedText),
+                                style: _noHoverStyle,
+                                icon: const Icon(Icons.mic_none, color: AppColors.mutedText),
                                 onPressed: _openRecorder,
                               ),
                               IconButton(
+                                style: _noHoverStyle,
                                 icon: const Icon(Icons.send, color: AppColors.pink),
                                 onPressed: _send,
                               ),
@@ -498,12 +570,7 @@ class _AttachOption extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
 
-  const _AttachOption({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
+  const _AttachOption({required this.icon, required this.label, required this.color, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -515,10 +582,7 @@ class _AttachOption extends StatelessWidget {
           Container(
             width: 56,
             height: 56,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.15), shape: BoxShape.circle),
             child: Icon(icon, color: color, size: 28),
           ),
           const SizedBox(height: 8),

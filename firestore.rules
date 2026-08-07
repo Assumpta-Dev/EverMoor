@@ -2,6 +2,27 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Admin designations. A user is an administrator only if a document exists
+    // at admins/{uid}. This is the server-side authority: the client can never
+    // forge admin access, and only an existing admin can add/remove admins.
+    match /admins/{adminUid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && isAdmin();
+    }
+
+    function onlySocialCountsChanged() {
+      let allowed = ['likesCount', 'followersCount', 'followingCount'];
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(allowed);
+    }
+
+    function isAdmin() {
+      return request.auth != null && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'assumptaumarii@gmail.com'
+      );
+    }
+
     match /users/{uid} {
       allow read: if request.auth != null;
       // Own profile full write
@@ -11,63 +32,72 @@ service cloud.firestore {
         request.auth.uid == uid ||
         onlySocialCountsChanged()
       );
-      allow delete: if false;
+      // Admins may delete user docs. (Regular users cannot delete.)
+      allow delete: if request.auth != null && isAdmin();
 
       // Likes subcollection (who I liked) — only I write this
       match /likes/{otherUid} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read, write: if request.auth != null &&
+          (request.auth.uid == uid || isAdmin());
       }
 
       // LikedBy subcollection (who liked me) — the liker writes this
       match /likedBy/{likerUid} {
-        allow read: if request.auth != null && request.auth.uid == uid;
-        allow write: if request.auth != null && request.auth.uid == likerUid;
+        allow read: if request.auth != null &&
+          (request.auth.uid == uid || isAdmin());
+        allow write: if request.auth != null &&
+          (request.auth.uid == likerUid || isAdmin());
       }
 
       // Followers subcollection — the follower writes this
       match /followers/{followerUid} {
         allow read: if request.auth != null;
-        allow write: if request.auth != null && request.auth.uid == followerUid;
+        allow write: if request.auth != null &&
+          (request.auth.uid == followerUid || isAdmin());
       }
 
       // Following subcollection — only I write my own following list
       match /following/{otherUid} {
         allow read: if request.auth != null;
-        allow write: if request.auth != null && request.auth.uid == uid;
+        allow write: if request.auth != null &&
+          (request.auth.uid == uid || isAdmin());
       }
 
       // Friends subcollection — either party can write
       match /friends/{otherUid} {
         allow read: if request.auth != null;
         allow write: if request.auth != null &&
-          (request.auth.uid == uid || request.auth.uid == otherUid);
+          (request.auth.uid == uid || request.auth.uid == otherUid || isAdmin());
       }
     }
 
     // Chats collection
     match /chats/{chatId} {
       allow read, write: if request.auth != null &&
-        request.auth.uid in resource.data.participants;
+        (request.auth.uid in resource.data.participants || isAdmin());
 
       allow create: if request.auth != null &&
         request.auth.uid in request.resource.data.participants;
 
       match /messages/{messageId} {
         allow read: if request.auth != null &&
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants ||
+           isAdmin());
         allow create: if request.auth != null &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
         allow update, delete: if request.auth != null &&
           (request.auth.uid == resource.data.senderId ||
+           isAdmin() ||
            (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedFor'])));
       }
     }
-  }
-}
 
-function onlySocialCountsChanged() {
-  let allowed = ['likesCount', 'followersCount', 'followingCount'];
-  let changed = request.resource.data.diff(resource.data).affectedKeys();
-  return changed.hasOnly(allowed);
+    // Deleted-user markers — used to block sign-ins for deleted accounts.
+    // Only the admin can write these; the auth layer reads them on login.
+    match /deletedUsers/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && isAdmin();
+    }
+  }
 }

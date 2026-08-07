@@ -8,6 +8,7 @@ class ChatBubble extends StatelessWidget {
   final ChatMessage message;
   final bool isMe;
   final VoidCallback? onOptions;
+  final VoidCallback? onReply;
   final String senderPhotoUrl;
   final String senderName;
 
@@ -16,13 +17,31 @@ class ChatBubble extends StatelessWidget {
     required this.message,
     required this.isMe,
     this.onOptions,
+    this.onReply,
     this.senderPhotoUrl = '',
     this.senderName = '',
   });
 
+  // Sender side: single tick = sent, double blue = read by receiver.
+  // Receiver side: double grey ticks = message received/delivered.
   List<Widget> _buildTicks() {
+    if (!isMe) {
+      // Receiver sees double grey ticks to confirm delivery
+      return [
+        const SizedBox(width: 4),
+        Stack(
+          children: [
+            Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.6)),
+            Padding(
+              padding: const EdgeInsets.only(left: 5),
+              child: Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.6)),
+            ),
+          ],
+        ),
+      ];
+    }
     if (message.read) {
-      // Double tick — blue, read
+      // Sender: double blue ticks = receiver has read it
       return [
         const SizedBox(width: 4),
         Stack(
@@ -36,7 +55,7 @@ class ChatBubble extends StatelessWidget {
         ),
       ];
     }
-    // Single tick — white/muted, sent but not read
+    // Sender: single white tick = sent, not yet read
     return [
       const SizedBox(width: 4),
       Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.7)),
@@ -64,6 +83,43 @@ class ChatBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (message.replyToId.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+                border: Border(
+                  left: BorderSide(color: Colors.white.withValues(alpha: 0.7), width: 3),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    message.replyToSender,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    message.replyToText.isNotEmpty ? message.replyToText : '📎 Media',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.75),
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (message.mediaType == 'image' && message.mediaUrl.isNotEmpty)
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
@@ -105,7 +161,7 @@ class ChatBubble extends StatelessWidget {
               if (time.isNotEmpty)
                 Text(time,
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 10)),
-              if (isMe) ..._buildTicks(),
+              ..._buildTicks(),
             ],
           ),
         ],
@@ -113,12 +169,15 @@ class ChatBubble extends StatelessWidget {
     );
 
     final dotsBtn = onOptions != null
-        ? GestureDetector(
-            onTap: onOptions,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Icon(Icons.more_vert,
-                  size: 18, color: AppColors.mutedText.withValues(alpha: 0.7)),
+        ? IconButton(
+            onPressed: onOptions,
+            icon: Icon(Icons.more_vert,
+                size: 18, color: AppColors.mutedText.withValues(alpha: 0.7)),
+            style: ButtonStyle(
+              overlayColor: WidgetStateProperty.all(Colors.transparent),
+              padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 4)),
+              minimumSize: WidgetStateProperty.all(Size.zero),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           )
         : const SizedBox(width: 26);
@@ -151,34 +210,129 @@ class ChatBubble extends StatelessWidget {
           : null,
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: isMe
-            ? [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    bubble,
-                    Positioned(bottom: -10, right: 0, child: avatar),
-                  ],
-                ),
-                const SizedBox(width: 4),
-                dotsBtn,
-              ]
-            : [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    bubble,
-                    Positioned(bottom: -10, left: 0, child: avatar),
-                  ],
-                ),
-                const SizedBox(width: 4),
-                dotsBtn,
-              ],
+    return _SwipeToReply(
+      isMe: isMe,
+      onReply: onReply,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: isMe
+              ? [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      bubble,
+                      Positioned(bottom: -10, right: 0, child: avatar),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                  dotsBtn,
+                ]
+              : [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      bubble,
+                      Positioned(bottom: -10, left: 0, child: avatar),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                  dotsBtn,
+                ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Swipe-to-reply wrapper ────────────────────────────────────────────────────
+
+class _SwipeToReply extends StatefulWidget {
+  final bool isMe;
+  final VoidCallback? onReply;
+  final Widget child;
+  const _SwipeToReply({required this.isMe, required this.onReply, required this.child});
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply>
+    with SingleTickerProviderStateMixin {
+  double _dragX = 0;
+  bool _triggered = false;
+  late final AnimationController _snapBack;
+
+  // How far the user must drag to trigger reply
+  static const double _threshold = 60;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapBack = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+  }
+
+  @override
+  void dispose() {
+    _snapBack.dispose();
+    super.dispose();
+  }
+
+  void _onUpdate(DragUpdateDetails d) {
+    if (widget.onReply == null) return;
+    // My messages swipe left (negative), others swipe right (positive)
+    final delta = widget.isMe ? d.delta.dx : d.delta.dx;
+    final next = _dragX + delta;
+    // Clamp: my messages only go left up to -_threshold*1.2, others only right
+    if (widget.isMe) {
+      if (next > 0) return;
+      setState(() => _dragX = next.clamp(-_threshold * 1.2, 0));
+    } else {
+      if (next < 0) return;
+      setState(() => _dragX = next.clamp(0, _threshold * 1.2));
+    }
+    if (!_triggered && _dragX.abs() >= _threshold) {
+      _triggered = true;
+    }
+  }
+
+  void _onEnd(DragEndDetails _) {
+    if (_triggered) widget.onReply?.call();
+    _triggered = false;
+    setState(() => _dragX = 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showIcon = _dragX.abs() > 10;
+    final iconOpacity = (_dragX.abs() / _threshold).clamp(0.0, 1.0);
+    final icon = Opacity(
+      opacity: iconOpacity,
+      child: const Icon(Icons.reply_rounded, color: AppColors.pink, size: 22),
+    );
+
+    return GestureDetector(
+      onHorizontalDragUpdate: _onUpdate,
+      onHorizontalDragEnd: _onEnd,
+      child: Stack(
+        alignment: widget.isMe ? Alignment.centerRight : Alignment.centerLeft,
+        children: [
+          if (showIcon)
+            Positioned(
+              left: widget.isMe ? null : 0,
+              right: widget.isMe ? 0 : null,
+              child: icon,
+            ),
+          Transform.translate(
+            offset: Offset(_dragX, 0),
+            child: widget.child,
+          ),
+        ],
       ),
     );
   }
@@ -253,6 +407,11 @@ class _AudioPlayerState extends State<_AudioPlayer> {
     });
     _player.playerStateStream.listen((s) {
       if (mounted) setState(() => _playing = s.playing);
+      // When playback finishes, seek back to start so it's ready to play again
+      if (s.processingState == ProcessingState.completed) {
+        _player.seek(Duration.zero);
+        _player.pause();
+      }
     });
   }
 

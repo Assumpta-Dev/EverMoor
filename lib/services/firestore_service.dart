@@ -6,6 +6,23 @@ import '../models/chat_message.dart';
 import '../models/chat_thread.dart';
 import '../models/discover_filters.dart';
 
+/// Whether a [user] should be considered "inactive" based on their last
+/// login and the configured [AppConfig.inactiveAfterDays] threshold.
+bool isUserInactive(AppUser user) {
+  // Explicitly deactivated accounts are always inactive.
+  if (!user.isActive) {
+    return true;
+  }
+  final last = user.lastLoginAt;
+  if (last == null) {
+    return true; // never logged in — treat as inactive
+  }
+  final cutoff = DateTime.now().subtract(
+    Duration(days: AppConfig.inactiveAfterDays),
+  );
+  return last.isBefore(cutoff);
+}
+
 /// Every read/write to Firestore lives here so screens never talk to
 /// `FirebaseFirestore.instance` directly. Data model (see README section
 /// in the chat reply for the full explanation):
@@ -33,39 +50,70 @@ class FirestoreService {
   /// Live feed of every profile except the current user's — this is what
   /// replaces the home-page carousel: a scrollable feed of member cards.
   Stream<List<AppUser>> watchDiscoverFeed(String myUid) {
-    return _users.orderBy('createdAt', descending: true).snapshots().map(
+    return _users
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
           (snap) => snap.docs
               .where((d) => d.id != myUid)
               .map(AppUser.fromDoc)
+              .where((u) => !u.isAdmin)
               .toList(),
         );
   }
 
-  Stream<List<AppUser>> watchFilteredFeed(String myUid, DiscoverFilters filters) {
+  Stream<List<AppUser>> watchFilteredFeed(
+    String myUid,
+    DiscoverFilters filters,
+  ) {
     Query<Map<String, dynamic>> q = _users;
-    if (filters.gender != null) q = q.where('sex', isEqualTo: filters.gender);
-    if (filters.country != null) q = q.where('country', isEqualTo: filters.country);
+    if (filters.gender != null) {
+      q = q.where('sex', isEqualTo: filters.gender);
+    }
+    if (filters.country != null) {
+      q = q.where('country', isEqualTo: filters.country);
+    }
     // Only add orderBy when no equality filters to avoid needing composite index
-    if (!filters.isActive) q = q.orderBy('createdAt', descending: true);
+    if (!filters.isActive) {
+      q = q.orderBy('createdAt', descending: true);
+    }
     return q.snapshots().map(
       (snap) => snap.docs
           .where((d) => d.id != myUid)
           .map(AppUser.fromDoc)
+          .where((u) => !u.isAdmin)
           .toList(),
     );
   }
 
   Stream<AppUser?> watchUser(String uid) {
-    return _users.doc(uid).snapshots().map((doc) {
-      return doc.exists ? AppUser.fromDoc(doc) : null;
-    }).handleError((e, st) {
-      debugPrint('watchUser ERROR: $e');
-    });
+    return _users
+        .doc(uid)
+        .snapshots()
+        .map((doc) {
+          return doc.exists ? AppUser.fromDoc(doc) : null;
+        })
+        .handleError((e, st) {
+          debugPrint('watchUser ERROR: $e');
+        });
   }
 
   Future<AppUser?> getUser(String uid) async {
     final doc = await _users.doc(uid).get();
     return doc.exists ? AppUser.fromDoc(doc) : null;
+  }
+
+  /// Live stream of every user profile — used by the admin dashboard.
+  /// Admin accounts are excluded from the list so the dashboard only
+  /// manages regular users.
+  Stream<List<AppUser>> watchAllUsers() {
+    return _users
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snap) =>
+              snap.docs.map(AppUser.fromDoc).where((u) => !u.isAdmin).toList(),
+        );
   }
 
   Future<void> updateProfile(String uid, Map<String, dynamic> fields) {
@@ -129,10 +177,22 @@ class FirestoreService {
   /// `friends` entry on both users, since EverMoor's "Add Friend" really
   /// means "become mutual followers".
   Future<void> toggleFollow(String myUid, String otherUid) async {
-    final myFollowingRef = _users.doc(myUid).collection(FirestoreCollections.following).doc(otherUid);
-    final theirFollowersRef = _users.doc(otherUid).collection(FirestoreCollections.followers).doc(myUid);
-    final myFriendRef = _users.doc(myUid).collection(FirestoreCollections.friends).doc(otherUid);
-    final theirFriendRef = _users.doc(otherUid).collection(FirestoreCollections.friends).doc(myUid);
+    final myFollowingRef = _users
+        .doc(myUid)
+        .collection(FirestoreCollections.following)
+        .doc(otherUid);
+    final theirFollowersRef = _users
+        .doc(otherUid)
+        .collection(FirestoreCollections.followers)
+        .doc(myUid);
+    final myFriendRef = _users
+        .doc(myUid)
+        .collection(FirestoreCollections.friends)
+        .doc(otherUid);
+    final theirFriendRef = _users
+        .doc(otherUid)
+        .collection(FirestoreCollections.friends)
+        .doc(myUid);
 
     final existing = await myFollowingRef.get();
     final batch = _db.batch();
@@ -143,8 +203,12 @@ class FirestoreService {
       batch.delete(theirFollowersRef);
       batch.delete(myFriendRef);
       batch.delete(theirFriendRef);
-      batch.update(_users.doc(myUid), {'followingCount': FieldValue.increment(-1)});
-      batch.update(_users.doc(otherUid), {'followersCount': FieldValue.increment(-1)});
+      batch.update(_users.doc(myUid), {
+        'followingCount': FieldValue.increment(-1),
+      });
+      batch.update(_users.doc(otherUid), {
+        'followersCount': FieldValue.increment(-1),
+      });
       await batch.commit();
       return;
     }
@@ -152,11 +216,19 @@ class FirestoreService {
     // Follow
     batch.set(myFollowingRef, {'followedAt': FieldValue.serverTimestamp()});
     batch.set(theirFollowersRef, {'followedAt': FieldValue.serverTimestamp()});
-    batch.update(_users.doc(myUid), {'followingCount': FieldValue.increment(1)});
-    batch.update(_users.doc(otherUid), {'followersCount': FieldValue.increment(1)});
+    batch.update(_users.doc(myUid), {
+      'followingCount': FieldValue.increment(1),
+    });
+    batch.update(_users.doc(otherUid), {
+      'followersCount': FieldValue.increment(1),
+    });
 
     // Check mutual follow — if they already follow me, make friends
-    final theyFollowMe = await _users.doc(otherUid).collection(FirestoreCollections.following).doc(myUid).get();
+    final theyFollowMe = await _users
+        .doc(otherUid)
+        .collection(FirestoreCollections.following)
+        .doc(myUid)
+        .get();
     if (theyFollowMe.exists) {
       batch.set(myFriendRef, {'since': FieldValue.serverTimestamp()});
       batch.set(theirFriendRef, {'since': FieldValue.serverTimestamp()});
@@ -172,26 +244,32 @@ class FirestoreService {
         .collection(FirestoreCollections.following)
         .snapshots()
         .asyncMap((snap) async {
-      final uids = snap.docs.map((d) => d.id).toList();
-      if (uids.isEmpty) return <AppUser>[];
-      final futures = uids.map((id) => getUser(id));
-      final users = await Future.wait(futures);
-      return users.whereType<AppUser>().toList();
-    });
+          final uids = snap.docs.map((d) => d.id).toList();
+          if (uids.isEmpty) return <AppUser>[];
+          final futures = uids.map((id) => getUser(id));
+          final users = await Future.wait(futures);
+          return users.whereType<AppUser>().toList();
+        });
   }
 
   /// Mark likes notifications as seen (stores current server timestamp).
   Future<void> markLikesSeen(String myUid) {
-    return _users.doc(myUid).update({'lastSeenLikesAt': FieldValue.serverTimestamp()});
+    return _users.doc(myUid).update({
+      'lastSeenLikesAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Mark followers notifications as seen.
   Future<void> markFollowersSeen(String myUid) {
-    return _users.doc(myUid).update({'lastSeenFollowersAt': FieldValue.serverTimestamp()});
+    return _users.doc(myUid).update({
+      'lastSeenFollowersAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Stream<List<AppUser>> watchLikedBy(String myUid, {DateTime? seenBefore}) {
-    var q = _users.doc(myUid).collection(FirestoreCollections.likedBy)
+    var q = _users
+        .doc(myUid)
+        .collection(FirestoreCollections.likedBy)
         .orderBy('likedAt', descending: true);
     if (seenBefore != null) {
       q = q.where('likedAt', isGreaterThan: Timestamp.fromDate(seenBefore));
@@ -205,7 +283,9 @@ class FirestoreService {
   }
 
   Stream<List<AppUser>> watchFollowers(String myUid, {DateTime? seenBefore}) {
-    var q = _users.doc(myUid).collection(FirestoreCollections.followers)
+    var q = _users
+        .doc(myUid)
+        .collection(FirestoreCollections.followers)
         .orderBy('followedAt', descending: true);
     if (seenBefore != null) {
       q = q.where('followedAt', isGreaterThan: Timestamp.fromDate(seenBefore));
@@ -220,10 +300,9 @@ class FirestoreService {
 
   /// Total unread count across all my chats.
   Stream<int> watchUnreadChatsCount(String myUid) {
-    return _chats
-        .where('participants', arrayContains: myUid)
-        .snapshots()
-        .map((snap) {
+    return _chats.where('participants', arrayContains: myUid).snapshots().map((
+      snap,
+    ) {
       int total = 0;
       for (final doc in snap.docs) {
         final data = doc.data();
@@ -269,6 +348,9 @@ class FirestoreService {
     required String text,
     String mediaUrl = '',
     String mediaType = '',
+    String replyToId = '',
+    String replyToText = '',
+    String replyToSender = '',
   }) async {
     final hasMedia = mediaUrl.isNotEmpty;
     if (text.trim().isEmpty && !hasMedia) return;
@@ -291,25 +373,67 @@ class FirestoreService {
       'read': false,
       if (hasMedia) 'mediaUrl': mediaUrl,
       if (hasMedia) 'mediaType': mediaType,
+      if (replyToId.isNotEmpty) 'replyToId': replyToId,
+      if (replyToId.isNotEmpty) 'replyToText': replyToText,
+      if (replyToId.isNotEmpty) 'replyToSender': replyToSender,
     });
   }
 
-  Future<void> editMessage(String chatId, String messageId, String newText) {
-    return _chats
+  Future<void> editMessage(
+    String chatId,
+    String messageId,
+    String newText,
+  ) async {
+    final trimmed = newText.trim();
+    final msgRef = _chats
         .doc(chatId)
         .collection(FirestoreCollections.messages)
-        .doc(messageId)
-        .update({'text': newText.trim(), 'edited': true});
+        .doc(messageId);
+    await msgRef.update({'text': trimmed, 'edited': true});
+
+    // If the edited message is the latest message, update the thread preview too.
+    final chatDoc = await _chats.doc(chatId).get();
+    if (!chatDoc.exists) return;
+    final chatData = chatDoc.data()!;
+    final lastMsgSnap = await _chats
+        .doc(chatId)
+        .collection(FirestoreCollections.messages)
+        .orderBy('sentAt', descending: true)
+        .limit(1)
+        .get();
+    if (lastMsgSnap.docs.isEmpty) return;
+    final lastMsg = lastMsgSnap.docs.first;
+    if (lastMsg.id == messageId) {
+      final hasMedia = (lastMsg.data()['mediaUrl'] ?? '').toString().isNotEmpty;
+      final preview = hasMedia
+          ? '📎 ${lastMsg.data()['mediaType'] ?? ''}'
+          : trimmed;
+      await _chats.doc(chatId).update({
+        'lastMessage': preview,
+        'lastSenderId':
+            chatData['lastSenderId'] ?? lastMsg.data()['senderId'] ?? '',
+      });
+    }
   }
 
   /// Sender: deletes for everyone (hard delete).
   /// Receiver: hides only for themselves by adding uid to deletedFor array.
-  Future<void> deleteMessage(String chatId, String messageId, {required bool forEveryone, required String myUid}) async {
-    final ref = _chats.doc(chatId).collection(FirestoreCollections.messages).doc(messageId);
+  Future<void> deleteMessage(
+    String chatId,
+    String messageId, {
+    required bool forEveryone,
+    required String myUid,
+  }) async {
+    final ref = _chats
+        .doc(chatId)
+        .collection(FirestoreCollections.messages)
+        .doc(messageId);
     if (forEveryone) {
       await ref.delete();
     } else {
-      await ref.update({'deletedFor': FieldValue.arrayUnion([myUid])});
+      await ref.update({
+        'deletedFor': FieldValue.arrayUnion([myUid]),
+      });
     }
   }
 

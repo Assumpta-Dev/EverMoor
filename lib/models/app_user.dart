@@ -26,6 +26,9 @@ class AppUser {
   final DateTime? createdAt;
   final DateTime? lastSeenLikesAt;
   final DateTime? lastSeenFollowersAt;
+  final bool isAdmin;
+  final DateTime? lastLoginAt;
+  final bool isActive;
 
   const AppUser({
     required this.uid,
@@ -50,6 +53,9 @@ class AppUser {
     this.createdAt,
     this.lastSeenLikesAt,
     this.lastSeenFollowersAt,
+    this.isAdmin = false,
+    this.lastLoginAt,
+    this.isActive = true,
   });
 
   String get fullName => '$firstName $lastName'.trim();
@@ -78,6 +84,9 @@ class AppUser {
       createdAt: (map['createdAt'] as Timestamp?)?.toDate(),
       lastSeenLikesAt: (map['lastSeenLikesAt'] as Timestamp?)?.toDate(),
       lastSeenFollowersAt: (map['lastSeenFollowersAt'] as Timestamp?)?.toDate(),
+      isAdmin: map['isAdmin'] ?? false,
+      lastLoginAt: (map['lastLoginAt'] as Timestamp?)?.toDate(),
+      isActive: map['isActive'] ?? true,
     );
   }
 
@@ -105,7 +114,12 @@ class AppUser {
       'likesCount': likesCount,
       'followersCount': followersCount,
       'followingCount': followingCount,
-      'createdAt': createdAt == null ? FieldValue.serverTimestamp() : Timestamp.fromDate(createdAt!),
+      'createdAt': createdAt == null
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(createdAt!),
+      if (isAdmin) 'isAdmin': isAdmin,
+      if (lastLoginAt != null) 'lastLoginAt': Timestamp.fromDate(lastLoginAt!),
+      if (!isActive) 'isActive': isActive,
     };
   }
 
@@ -146,6 +160,9 @@ class AppUser {
       followersCount: followersCount,
       followingCount: followingCount,
       createdAt: createdAt,
+      isAdmin: isAdmin,
+      lastLoginAt: lastLoginAt,
+      isActive: isActive,
     );
   }
 }
