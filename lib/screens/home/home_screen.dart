@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
@@ -7,10 +6,11 @@ import '../../models/app_user.dart';
 import '../../models/discover_filters.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/firestore_service.dart';
-import '../../services/rewarded_ad_service.dart';
 import '../../widgets/profile_card.dart';
 import '../chat/chat_screen.dart';
 import '../profile/user_profile_screen.dart';
+import '../vip/vip_screen.dart';
+import 'dart:async';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -21,67 +21,39 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   DiscoverFilters _filters = const DiscoverFilters();
-  final _rewardedAdService = RewardedAdService();
+  final _firestore = FirestoreService();
 
-  @override
-  void initState() {
-    super.initState();
-    // Preload a rewarded ad so it's ready when the user taps Boost.
-    _rewardedAdService.load();
-  }
-
-  @override
-  void dispose() {
-    _rewardedAdService.dispose();
-    super.dispose();
-  }
-
-  void _showBoostAd() {
-    _rewardedAdService.show(
-      onReward: () {
-        if (!mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('🎉 Boost granted! Your profile is now boosted.'),
-            backgroundColor: AppColors.maroon,
-          ),
-        );
-      },
-      onDismissed: () {
-        if (!mounted) {
-          return;
-        }
-        if (!_rewardedAdService.isAdReady) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Ad not ready yet. Please try again in a moment.'),
-            ),
-          );
-        }
-      },
-    );
-  }
-
-  void _openFilterSheet() {
+  void _openFilterSheet(bool isVip) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => _FilterSheet(
         filters: _filters,
+        isVip: isVip,
         onApply: (f) => setState(() => _filters = f),
+        onVipRequired: _goToVip,
       ),
     );
+  }
+
+  void _goToVip() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const VipScreen()));
+  }
+
+  Future<void> _toggleAvailable(AppUser profile) async {
+    await _firestore.toggleAvailableToChat(profile.uid, profile.isAvailableNow);
   }
 
   @override
   Widget build(BuildContext context) {
     final myUid = context.watch<AppAuthProvider>().firebaseUser?.uid;
     final profile = context.watch<AppAuthProvider>().profile;
-    final firestore = FirestoreService();
     if (myUid == null) return const SizedBox.shrink();
+
+    final isVip = profile?.isVipActive ?? false;
+    final isAvailable = profile?.isAvailableNow ?? false;
 
     final welcomeName = profile?.firstName.isNotEmpty == true
         ? profile!.firstName
@@ -98,43 +70,38 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Row 1: logo + Hi name + icons on same line ──────
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Image.asset(
-                        'assets/images/EVERMOOR.png',
-                        height: 34,
-                        fit: BoxFit.contain,
-                      ),
+                      Image.asset('assets/images/EVERMOOR.png',
+                          height: 34, fit: BoxFit.contain),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          welcomeName.isEmpty
-                              ? 'Discover'
-                              : 'Hi, $welcomeName 👋',
+                          welcomeName.isEmpty ? 'Discover' : 'Hi, $welcomeName 👋',
                           style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.maroon,
-                          ),
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.maroon),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      // Boost button
+                      // VIP crown button
                       GestureDetector(
-                        onTap: _showBoostAd,
+                        onTap: _goToVip,
                         child: Container(
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            color: AppColors.pink,
+                            color: isVip ? Colors.amber : AppColors.pink,
                             shape: BoxShape.circle,
                             boxShadow: glowShadow(blur: 14, spread: 1),
                           ),
-                          child: const Icon(
-                            Icons.bolt_rounded,
+                          child: Icon(
+                            isVip
+                                ? Icons.workspace_premium_rounded
+                                : Icons.workspace_premium_outlined,
                             color: Colors.white,
                             size: 20,
                           ),
@@ -143,7 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 8),
                       // Filter button
                       GestureDetector(
-                        onTap: _openFilterSheet,
+                        onTap: () => _openFilterSheet(isVip),
                         child: Container(
                           width: 38,
                           height: 38,
@@ -167,17 +134,63 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  // Available to Chat toggle row
+                  if (profile != null)
+                    GestureDetector(
+                      onTap: () => _toggleAvailable(profile),
+                      child: Row(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: 36,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              color: isAvailable
+                                  ? const Color(0xFF2ECC71)
+                                  : Colors.grey.shade300,
+                            ),
+                            child: AnimatedAlign(
+                              duration: const Duration(milliseconds: 200),
+                              alignment: isAvailable
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: Container(
+                                width: 16,
+                                height: 16,
+                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                decoration: const BoxDecoration(
+                                    color: Colors.white, shape: BoxShape.circle),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            isAvailable
+                                ? '🟢 Available to Chat (1h)'
+                                : 'Set yourself as available',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isAvailable
+                                  ? const Color(0xFF2ECC71)
+                                  : AppColors.mutedText,
+                              fontWeight: isAvailable
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 4),
-                  // ── Row 2: subtitle + active filter chip ────────────
                   Row(
                     children: [
                       const Expanded(
                         child: Text(
                           'Discover & find your connection',
                           style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.mutedText,
-                          ),
+                              fontSize: 12, color: AppColors.mutedText),
                         ),
                       ),
                       if (_filters.isActive)
@@ -186,15 +199,13 @@ class _HomeScreenState extends State<HomeScreen> {
                               () => _filters = const DiscoverFilters()),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: AppColors.pink.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color: AppColors.pink.withValues(alpha: 0.4),
-                              ),
+                                  color:
+                                      AppColors.pink.withValues(alpha: 0.4)),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -202,17 +213,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 Text(
                                   _filterLabel(),
                                   style: const TextStyle(
-                                    color: AppColors.maroon,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                      color: AppColors.maroon,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.close,
-                                  size: 12,
-                                  color: AppColors.maroon,
-                                ),
+                                const Icon(Icons.close,
+                                    size: 12, color: AppColors.maroon),
                               ],
                             ),
                           ),
@@ -225,12 +232,12 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 8),
             Expanded(
               child: StreamBuilder<List<AppUser>>(
-                stream: firestore.watchFilteredFeed(myUid, _filters),
+                stream: _firestore.watchFilteredFeed(myUid, _filters),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
-                      child: CircularProgressIndicator(color: AppColors.pink),
-                    );
+                        child: CircularProgressIndicator(
+                            color: AppColors.pink));
                   }
                   final users = snapshot.data ?? [];
                   if (users.isEmpty) {
@@ -238,31 +245,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.people_outline,
-                            size: 64,
-                            color: AppColors.pink.withValues(alpha: 0.4),
-                          ),
+                          Icon(Icons.people_outline,
+                              size: 64,
+                              color: AppColors.pink.withValues(alpha: 0.4)),
                           const SizedBox(height: 12),
                           Text(
                             _filters.isActive
                                 ? 'No members match your filters'
                                 : 'No members yet',
                             style: const TextStyle(
-                              color: AppColors.mutedText,
-                              fontSize: 16,
-                            ),
+                                color: AppColors.mutedText, fontSize: 16),
                           ),
                           if (_filters.isActive) ...[
                             const SizedBox(height: 8),
                             TextButton(
                               onPressed: () => setState(
-                                () => _filters = const DiscoverFilters(),
-                              ),
-                              child: const Text(
-                                'Clear filters',
-                                style: TextStyle(color: AppColors.pink),
-                              ),
+                                  () => _filters = const DiscoverFilters()),
+                              child: const Text('Clear filters',
+                                  style: TextStyle(color: AppColors.pink)),
                             ),
                           ],
                         ],
@@ -272,7 +272,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   return _CardDeck(
                     myUid: myUid,
                     users: users,
-                    firestore: firestore,
+                    firestore: _firestore,
+                    isVip: isVip,
+                    onVipRequired: _goToVip,
                   );
                 },
               ),
@@ -290,6 +292,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final flag = flagForCountry(_filters.country!);
       parts.add('$flag ${_filters.country!}');
     }
+    if (_filters.onlineNow) parts.add('🟢 Online');
+    if (_filters.verifiedOnly) parts.add('⭐ VIP');
+    if (_filters.interestTag != null) parts.add(_filters.interestTag!);
     return parts.join(' · ');
   }
 }
@@ -298,8 +303,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _FilterSheet extends StatefulWidget {
   final DiscoverFilters filters;
+  final bool isVip;
   final ValueChanged<DiscoverFilters> onApply;
-  const _FilterSheet({required this.filters, required this.onApply});
+  final VoidCallback onVipRequired;
+
+  const _FilterSheet({
+    required this.filters,
+    required this.isVip,
+    required this.onApply,
+    required this.onVipRequired,
+  });
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -308,7 +321,19 @@ class _FilterSheet extends StatefulWidget {
 class _FilterSheetState extends State<_FilterSheet> {
   late DiscoverFilters _local;
   final _countrySearch = TextEditingController();
+  final _countryScrollCtrl = ScrollController();
   String _search = '';
+
+  static const List<String> _interestOptions = [
+    'Language Practice',
+    'Travel Tips',
+    'Gaming',
+    'Serious Dating',
+    'Just Venting',
+    'Music',
+    'Fitness',
+    'Tech',
+  ];
 
   @override
   void initState() {
@@ -319,7 +344,20 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   void dispose() {
     _countrySearch.dispose();
+    _countryScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _requireVip(VoidCallback action) {
+    if (widget.isVip) {
+      action();
+    } else {
+      // Pop first, then navigate after the sheet is fully dismissed
+      Navigator.pop(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.onVipRequired();
+      });
+    }
   }
 
   @override
@@ -327,69 +365,63 @@ class _FilterSheetState extends State<_FilterSheet> {
     final filtered = kCountries
         .where((c) => c.name.toLowerCase().contains(_search.toLowerCase()))
         .toList();
+    final mq = MediaQuery.of(context);
 
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.background,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
+      height: mq.size.height * 0.90,
+      padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey[300],
-              borderRadius: BorderRadius.circular(2),
+          // ── Static top section (non-scrollable) ──
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 0, 0),
+            child: Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2)),
+              ),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
-                const Text(
-                  'Filter',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.maroon,
-                  ),
-                ),
+                const Text('Filter',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.maroon)),
                 const Spacer(),
                 if (_local.isActive)
                   TextButton(
                     onPressed: () =>
                         setState(() => _local = const DiscoverFilters()),
-                    child: const Text(
-                      'Clear all',
-                      style: TextStyle(color: AppColors.pink),
-                    ),
+                    child: const Text('Clear all',
+                        style: TextStyle(color: AppColors.pink)),
                   ),
               ],
             ),
           ),
           const SizedBox(height: 16),
-
-          // ── Gender toggle ──────────────────────────────────────────
+          // Gender
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Gender',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.maroon,
-                    fontSize: 14,
-                  ),
-                ),
+                const Text('Gender',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.maroon,
+                        fontSize: 14)),
                 const SizedBox(height: 10),
                 Row(
                   children: ['Male', 'Female'].map((g) {
@@ -397,26 +429,19 @@ class _FilterSheetState extends State<_FilterSheet> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 10),
                       child: GestureDetector(
-                        onTap: () => setState(
-                          () => _local = _local.copyWith(
-                            gender: selected ? null : g,
-                            country: null, // clear country when gender selected
-                          ),
-                        ),
+                        onTap: () => setState(() => _local =
+                            _local.copyWith(gender: selected ? null : g)),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 10,
-                          ),
+                              horizontal: 20, vertical: 10),
                           decoration: BoxDecoration(
                             color: selected ? AppColors.maroon : Colors.white,
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(
-                              color: selected
-                                  ? AppColors.maroon
-                                  : Colors.grey.shade300,
-                            ),
+                                color: selected
+                                    ? AppColors.maroon
+                                    : Colors.grey.shade300),
                             boxShadow: selected
                                 ? glowShadow(blur: 10, spread: 0)
                                 : [],
@@ -433,15 +458,12 @@ class _FilterSheetState extends State<_FilterSheet> {
                                 size: 18,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                g,
-                                style: TextStyle(
-                                  color: selected
-                                      ? Colors.white
-                                      : AppColors.mutedText,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                              Text(g,
+                                  style: TextStyle(
+                                      color: selected
+                                          ? Colors.white
+                                          : AppColors.mutedText,
+                                      fontWeight: FontWeight.w600)),
                             ],
                           ),
                         ),
@@ -452,22 +474,80 @@ class _FilterSheetState extends State<_FilterSheet> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-
-          // ── Country picker ─────────────────────────────────────────
+          const SizedBox(height: 16),
+          // VIP filters
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Country',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.maroon,
-                    fontSize: 14,
-                  ),
+                Row(
+                  children: [
+                    const Text('Advanced Filters',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.maroon,
+                            fontSize: 14)),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text('VIP',
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.amber,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _vipChip(
+                      label: '🟢 Online Now',
+                      active: _local.onlineNow,
+                      onTap: () => _requireVip(() => setState(() => _local =
+                          _local.copyWith(onlineNow: !_local.onlineNow))),
+                    ),
+                    _vipChip(
+                      label: '⭐ Verified Only',
+                      active: _local.verifiedOnly,
+                      onTap: () => _requireVip(() => setState(() => _local =
+                          _local.copyWith(
+                              verifiedOnly: !_local.verifiedOnly))),
+                    ),
+                    ..._interestOptions.map((tag) => _vipChip(
+                          label: tag,
+                          active: _local.interestTag == tag,
+                          onTap: () => _requireVip(() => setState(() =>
+                              _local = _local.copyWith(
+                                  interestTag: _local.interestTag == tag
+                                      ? null
+                                      : tag))),
+                        )),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Country label + search
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Country',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.maroon,
+                        fontSize: 14)),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _countrySearch,
@@ -477,22 +557,17 @@ class _FilterSheetState extends State<_FilterSheet> {
                     filled: true,
                     fillColor: Colors.white,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
+                        horizontal: 16, vertical: 12),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
-                    ),
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
-                    ),
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),
                       borderSide: BorderSide(
-                        color: AppColors.pink.withValues(alpha: 0.5),
-                      ),
+                          color: AppColors.pink.withValues(alpha: 0.5)),
                     ),
                   ),
                   onChanged: (v) => setState(() => _search = v),
@@ -501,48 +576,50 @@ class _FilterSheetState extends State<_FilterSheet> {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 200,
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: filtered.length,
-              itemBuilder: (_, i) {
-                final c = filtered[i];
-                final selected = _local.country == c.name;
-                return ListTile(
-                  dense: true,
-                  leading: Text(c.flag, style: const TextStyle(fontSize: 22)),
-                  title: Text(
-                    c.name,
-                    style: TextStyle(
-                      fontWeight: selected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      color: selected ? AppColors.maroon : Colors.black87,
-                    ),
-                  ),
-                  trailing: selected
-                      ? const Icon(
-                          Icons.check_circle,
-                          color: AppColors.pink,
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () => setState(
-                    () => _local = _local.copyWith(
-                      country: selected ? null : c.name,
-                      gender: null, // clear gender when country selected
-                    ),
-                  ),
-                );
-              },
+          // ── Country list (independent scroll) ──
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Scrollbar(
+                thumbVisibility: true,
+                controller: _countryScrollCtrl,
+                child: ListView.builder(
+                  controller: _countryScrollCtrl,
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: filtered.length,
+                  itemBuilder: (_, i) {
+                    final c = filtered[i];
+                    final selected = _local.country == c.name;
+                    return ListTile(
+                      dense: true,
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 8),
+                      leading: Text(c.flag,
+                          style: const TextStyle(fontSize: 22)),
+                      title: Text(c.name,
+                          style: TextStyle(
+                            fontWeight: selected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            color: selected
+                                ? AppColors.maroon
+                                : Colors.black87,
+                          )),
+                      trailing: selected
+                          ? const Icon(Icons.check_circle,
+                              color: AppColors.pink, size: 20)
+                          : null,
+                      onTap: () => setState(() => _local = _local.copyWith(
+                          country: selected ? null : c.name)),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-
-          // ── Apply button ───────────────────────────────────────────
+          // ── Apply button ──
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
             child: SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -555,17 +632,41 @@ class _FilterSheetState extends State<_FilterSheet> {
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
-                  ),
+                      borderRadius: BorderRadius.circular(28)),
                 ),
-                child: const Text(
-                  'Apply Filters',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
+                child: const Text('Apply Filters',
+                    style: TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _vipChip({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.maroon : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: active ? AppColors.maroon : Colors.grey.shade300),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 12,
+                color: active ? Colors.white : AppColors.mutedText,
+                fontWeight:
+                    active ? FontWeight.w600 : FontWeight.normal)),
       ),
     );
   }
@@ -577,10 +678,15 @@ class _CardDeck extends StatefulWidget {
   final String myUid;
   final List<AppUser> users;
   final FirestoreService firestore;
+  final bool isVip;
+  final VoidCallback onVipRequired;
+
   const _CardDeck({
     required this.myUid,
     required this.users,
     required this.firestore,
+    required this.isVip,
+    required this.onVipRequired,
   });
 
   @override
@@ -604,9 +710,7 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _flyController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 350),
-    );
+        vsync: this, duration: const Duration(milliseconds: 350));
     _flyAnimation = const AlwaysStoppedAnimation(Offset.zero);
     _startAutoTimer();
   }
@@ -661,10 +765,7 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
     if (_dragX.abs() > 100) {
       _flyOut(toRight: _dragX > 0);
     } else {
-      setState(() {
-        _dragX = 0;
-        _dragY = 0;
-      });
+      setState(() { _dragX = 0; _dragY = 0; });
       _startAutoTimer();
     }
   }
@@ -695,11 +796,7 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
     final isFront = slot == 0;
     final scale = 1.0 - slot * 0.06;
     final yOffset = slot * 18.0;
-    final rotationZ = slot == 1
-        ? 0.04
-        : slot == 2
-        ? -0.04
-        : 0.0;
+    final rotationZ = slot == 1 ? 0.04 : slot == 2 ? -0.04 : 0.0;
 
     if (isFront) {
       final swipeAngle = (_dragX / 300).clamp(-0.4, 0.4);
@@ -710,9 +807,8 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
           child: AnimatedBuilder(
             animation: _flyController,
             builder: (_, child) {
-              final offset = _isFlying
-                  ? _flyAnimation.value
-                  : Offset(_dragX, _dragY);
+              final offset =
+                  _isFlying ? _flyAnimation.value : Offset(_dragX, _dragY);
               final angle = _isFlying
                   ? swipeAngle
                   : (_dragX / 300).clamp(-0.4, 0.4);
@@ -728,6 +824,8 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
                 myUid: widget.myUid,
                 user: user,
                 firestore: widget.firestore,
+                isVip: widget.isVip,
+                onVipRequired: widget.onVipRequired,
               ),
             ),
           ),
@@ -750,6 +848,8 @@ class _CardDeckState extends State<_CardDeck> with TickerProviderStateMixin {
                 myUid: widget.myUid,
                 user: user,
                 firestore: widget.firestore,
+                isVip: widget.isVip,
+                onVipRequired: widget.onVipRequired,
               ),
             ),
           ),
@@ -765,10 +865,15 @@ class _CardWithActions extends StatelessWidget {
   final String myUid;
   final AppUser user;
   final FirestoreService firestore;
+  final bool isVip;
+  final VoidCallback onVipRequired;
+
   const _CardWithActions({
     required this.myUid,
     required this.user,
     required this.firestore,
+    required this.isVip,
+    required this.onVipRequired,
   });
 
   @override
@@ -788,15 +893,22 @@ class _CardWithActions extends StatelessWidget {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => UserProfileScreen(uid: user.uid),
-                ),
+                    builder: (_) => UserProfileScreen(uid: user.uid)),
               ),
               onLike: () => firestore.toggleLike(myUid, user.uid),
               onFollow: () => firestore.toggleFollow(myUid, user.uid),
-              onMessage: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ChatScreen(otherUser: user)),
-              ),
+              onMessage: () {
+                // Free users can only message mutual followers (friends)
+                if (!isVip && !isFollowing) {
+                  onVipRequired();
+                  return;
+                }
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => ChatScreen(otherUser: user)),
+                );
+              },
             );
           },
         );

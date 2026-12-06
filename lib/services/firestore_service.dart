@@ -73,17 +73,83 @@ class FirestoreService {
     if (filters.country != null) {
       q = q.where('country', isEqualTo: filters.country);
     }
-    // Only add orderBy when no equality filters to avoid needing composite index
+    // VIP-only filters applied client-side to avoid composite index requirements
     if (!filters.isActive) {
       q = q.orderBy('createdAt', descending: true);
     }
-    return q.snapshots().map(
-      (snap) => snap.docs
+    return q.snapshots().map((snap) {
+      final now = DateTime.now();
+      var users = snap.docs
           .where((d) => d.id != myUid)
           .map(AppUser.fromDoc)
           .where((u) => !u.isAdmin)
-          .toList(),
-    );
+          .toList();
+
+      // VIP client-side filters
+      if (filters.onlineNow) {
+        users = users
+            .where((u) =>
+                u.isAvailableToChat &&
+                (u.availableUntil == null ||
+                    u.availableUntil!.isAfter(now)))
+            .toList();
+      }
+      if (filters.verifiedOnly) {
+        users = users.where((u) => u.isVipActive).toList();
+      }
+      if (filters.interestTag != null) {
+        users = users
+            .where((u) => u.interestTags.contains(filters.interestTag))
+            .toList();
+      }
+
+      // Boosted users float to top
+      users.sort((a, b) {
+        final aBoosted = a.isBoostedNow ? 0 : 1;
+        final bBoosted = b.isBoostedNow ? 0 : 1;
+        return aBoosted.compareTo(bBoosted);
+      });
+      return users;
+    });
+  }
+
+  /// Toggle the "Available to Chat" status for 1 hour.
+  Future<void> toggleAvailableToChat(String uid, bool current) async {
+    if (current) {
+      await _users.doc(uid).update({
+        'isAvailableToChat': false,
+        'availableUntil': null,
+      });
+    } else {
+      await _users.doc(uid).update({
+        'isAvailableToChat': true,
+        'availableUntil': Timestamp.fromDate(
+          DateTime.now().add(const Duration(hours: 1)),
+        ),
+      });
+    }
+  }
+
+  /// Update interest tags for a user.
+  Future<void> updateInterestTags(String uid, List<String> tags) {
+    return _users.doc(uid).update({'interestTags': tags});
+  }
+
+  /// Stream of who viewed my profile (stored in likedBy as a proxy — real
+  /// visitor tracking would need a separate subcollection).
+  Stream<List<AppUser>> watchWhoViewedMe(String myUid) {
+    return _users
+        .doc(myUid)
+        .collection(FirestoreCollections.likedBy)
+        .orderBy('likedAt', descending: true)
+        .limit(20)
+        .snapshots()
+        .asyncMap((snap) async {
+          final uids = snap.docs.map((d) => d.id).toList();
+          if (uids.isEmpty) return <AppUser>[];
+          final users = await Future.wait(uids.map(getUser));
+          return users.whereType<AppUser>().toList();
+        });
   }
 
   Stream<AppUser?> watchUser(String uid) {
@@ -437,28 +503,26 @@ class FirestoreService {
     }
   }
 
-  /// Call this when the recipient opens the chat — resets unread count
-  /// and marks all unread messages from the other user as read.
+  /// Marks all unread messages sent by [otherUid] as read, and resets unread count.
   Future<void> markChatAsRead(String myUid, String otherUid) async {
     final chatId = chatIdFor(myUid, otherUid);
     final chatRef = _chats.doc(chatId);
-    final doc = await chatRef.get();
-    if (!doc.exists) return;
-    final data = doc.data()!;
-    if (data['lastSenderId'] != myUid) {
-      await chatRef.update({'unreadCount': 0});
-    }
+
     // Mark individual messages sent by the other user as read
     final unread = await chatRef
         .collection(FirestoreCollections.messages)
         .where('senderId', isEqualTo: otherUid)
         .where('read', isEqualTo: false)
         .get();
+
     if (unread.docs.isEmpty) return;
+
     final batch = _db.batch();
     for (final d in unread.docs) {
       batch.update(d.reference, {'read': true});
     }
+    // Reset unread count at the same time
+    batch.update(chatRef, {'unreadCount': 0});
     await batch.commit();
   }
 }

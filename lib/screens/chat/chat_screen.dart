@@ -32,6 +32,9 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isRecording = false;
   bool _isSendingMedia = false;
   ChatMessage? _replyTo;
+  bool _markingRead = false;
+  bool _didInitialScroll = false;
+  int _lastMessageCount = 0;
   final _recordSecondsController = StreamController<int>.broadcast();
   int _recordSeconds = 0;
   Timer? _recordTimer;
@@ -41,7 +44,6 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _myUid = context.read<AppAuthProvider>().firebaseUser!.uid;
     _chatId = _firestore.chatIdFor(_myUid, widget.otherUser.uid);
-    _firestore.markChatAsRead(_myUid, widget.otherUser.uid);
   }
 
   @override
@@ -59,68 +61,59 @@ class _ChatScreenState extends State<ChatScreen> {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
-  void _showMessageOptions(ChatMessage msg) {
+  void _showMessageOptions(BuildContext btnCtx, ChatMessage msg) {
     final isSender = msg.senderId == _myUid;
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    final RenderBox button = btnCtx.findRenderObject() as RenderBox;
+    final RenderBox overlay =
+        Navigator.of(btnCtx).overlay!.context.findRenderObject() as RenderBox;
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
       ),
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[300],
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Reply — available for everyone
-            ListTile(
-              leading: const Icon(Icons.reply_rounded, color: AppColors.maroon),
-              title: const Text('Reply'),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() => _replyTo = msg);
-              },
-            ),
-            if (isSender) ...[
-              ListTile(
-                leading: const Icon(Icons.edit_outlined, color: AppColors.maroon),
-                title: const Text('Edit message'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _editMessage(msg);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
-                title: const Text('Delete for everyone', style: TextStyle(color: Colors.red)),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _firestore.deleteMessage(_chatId, msg.id, forEveryone: true, myUid: _myUid);
-                },
-              ),
-            ],
-            if (!isSender)
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text('Delete for me', style: TextStyle(color: Colors.red)),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _firestore.deleteMessage(_chatId, msg.id, forEveryone: false, myUid: _myUid);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+      Offset.zero & overlay.size,
     );
+
+    showMenu<String>(
+      context: btnCtx,
+      position: position,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 8,
+      items: [
+        const PopupMenuItem(value: 'reply', child: Row(children: [
+          Icon(Icons.reply_rounded, color: AppColors.maroon, size: 20),
+          SizedBox(width: 12), Text('Reply'),
+        ])),
+        if (isSender) ...[
+          const PopupMenuItem(value: 'edit', child: Row(children: [
+            Icon(Icons.edit_outlined, color: AppColors.maroon, size: 20),
+            SizedBox(width: 12), Text('Edit message'),
+          ])),
+          const PopupMenuItem(value: 'delete_all', child: Row(children: [
+            Icon(Icons.delete_forever_outlined, color: Colors.red, size: 20),
+            SizedBox(width: 12),
+            Text('Delete for everyone', style: TextStyle(color: Colors.red)),
+          ])),
+        ],
+        if (!isSender)
+          const PopupMenuItem(value: 'delete_me', child: Row(children: [
+            Icon(Icons.delete_outline, color: Colors.red, size: 20),
+            SizedBox(width: 12),
+            Text('Delete for me', style: TextStyle(color: Colors.red)),
+          ])),
+      ],
+    ).then((value) {
+      if (!mounted) return;
+      if (value == 'reply') {
+        setState(() => _replyTo = msg);
+      } else if (value == 'edit') {
+        _editMessage(msg);
+      } else if (value == 'delete_all') {
+        _firestore.deleteMessage(_chatId, msg.id, forEveryone: true, myUid: _myUid);
+      } else if (value == 'delete_me') {
+        _firestore.deleteMessage(_chatId, msg.id, forEveryone: false, myUid: _myUid);
+      }
+    });
   }
 
   void _editMessage(ChatMessage msg) {
@@ -163,35 +156,37 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _showAttachmentSheet() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+  void _showAttachmentMenu(BuildContext btnCtx) {
+    final RenderBox button = btnCtx.findRenderObject() as RenderBox;
+    final RenderBox overlay =
+        Navigator.of(btnCtx).overlay!.context.findRenderObject() as RenderBox;
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
       ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _AttachOption(
-                icon: Icons.image_outlined,
-                label: 'Image',
-                color: Colors.pinkAccent,
-                onTap: () { Navigator.pop(context); _pickImage(); },
-              ),
-              _AttachOption(
-                icon: Icons.insert_drive_file_outlined,
-                label: 'Document',
-                color: Colors.blueAccent,
-                onTap: () { Navigator.pop(context); _pickDoc(); },
-              ),
-            ],
-          ),
-        ),
-      ),
+      Offset.zero & overlay.size,
     );
+    showMenu<String>(
+      context: btnCtx,
+      position: position,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 8,
+      items: [
+        const PopupMenuItem(value: 'image', child: Row(children: [
+          Icon(Icons.image_outlined, color: Colors.pinkAccent, size: 20),
+          SizedBox(width: 12), Text('Image'),
+        ])),
+        const PopupMenuItem(value: 'doc', child: Row(children: [
+          Icon(Icons.insert_drive_file_outlined, color: Colors.blueAccent, size: 20),
+          SizedBox(width: 12), Text('Document'),
+        ])),
+      ],
+    ).then((value) {
+      if (!mounted) return;
+      if (value == 'image') _pickImage();
+      if (value == 'doc') _pickDoc();
+    });
   }
 
   void _snack(String msg) =>
@@ -360,12 +355,26 @@ class _ChatScreenState extends State<ChatScreen> {
                 final messages = (snapshot.data ?? [])
                     .where((m) => !m.deletedFor.contains(_myUid))
                     .toList();
+                // Mark other person's unread messages as read (debounced)
+                final hasUnread = messages.any(
+                  (m) => m.senderId != _myUid && !m.read,
+                );
+                if (hasUnread && !_markingRead) {
+                  _markingRead = true;
+                  _firestore.markChatAsRead(_myUid, widget.otherUser.uid)
+                      .whenComplete(() => _markingRead = false);
+                }
                 if (messages.isEmpty) {
                   return const Center(child: Text('Say hello 👋'));
                 }
+                // Only auto-scroll if user is near the bottom or a new message arrived
+                final isNewMessage = _lastMessageCount > 0 && messages.length > _lastMessageCount;
+                _lastMessageCount = messages.length;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (_scrollController.hasClients) {
+                  if (!_scrollController.hasClients) return;
+                  if (!_didInitialScroll || isNewMessage) {
                     _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+                    _didInitialScroll = true;
                   }
                 });
                 return ListView.builder(
@@ -384,7 +393,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: ChatBubble(
                             message: msg,
                             isMe: msg.senderId == _myUid,
-                            onOptions: () => _showMessageOptions(msg),
+                            onOptions: (btnCtx) => _showMessageOptions(btnCtx, msg),
                             onReply: () => setState(() => _replyTo = msg),
                             senderPhotoUrl: msg.senderId == _myUid
                                 ? (myProfile?.photoUrl ?? '')
@@ -487,10 +496,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           )
                         : Row(
                             children: [
-                              IconButton(
-                                style: _noHoverStyle,
-                                icon: const Icon(Icons.add_circle_outline, color: AppColors.pink),
-                                onPressed: _showAttachmentSheet,
+                              Builder(
+                                builder: (btnCtx) => IconButton(
+                                  style: _noHoverStyle,
+                                  icon: const Icon(Icons.add_circle_outline, color: AppColors.pink),
+                                  onPressed: () => _showAttachmentMenu(btnCtx),
+                                ),
                               ),
                               Expanded(
                                 child: TextField(
@@ -564,31 +575,3 @@ class _DateSeparator extends StatelessWidget {
   }
 }
 
-class _AttachOption extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _AttachOption({required this.icon, required this.label, required this.color, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.15), shape: BoxShape.circle),
-            child: Icon(icon, color: color, size: 28),
-          ),
-          const SizedBox(height: 8),
-          Text(label, style: TextStyle(fontSize: 12, color: color)),
-        ],
-      ),
-    );
-  }
-}

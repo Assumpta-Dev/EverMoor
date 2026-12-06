@@ -1,8 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// Mirrors the fields collected in the original Profile.html form
-/// (first name, last name, username, age, occupation, sex, city, country,
-/// zip, hobby, habit, status, email, bio) plus a photoUrl and social counts.
 class AppUser {
   final String uid;
   final String firstName;
@@ -29,6 +26,14 @@ class AppUser {
   final bool isAdmin;
   final DateTime? lastLoginAt;
   final bool isActive;
+  // VIP / monetization fields
+  final bool isVip;
+  final DateTime? vipExpiresAt;
+  final bool isAvailableToChat;
+  final DateTime? availableUntil;
+  final List<String> interestTags;
+  final bool isBoosted;
+  final DateTime? boostExpiresAt;
 
   const AppUser({
     required this.uid,
@@ -56,9 +61,27 @@ class AppUser {
     this.isAdmin = false,
     this.lastLoginAt,
     this.isActive = true,
+    this.isVip = false,
+    this.vipExpiresAt,
+    this.isAvailableToChat = false,
+    this.availableUntil,
+    this.interestTags = const [],
+    this.isBoosted = false,
+    this.boostExpiresAt,
   });
 
   String get fullName => '$firstName $lastName'.trim();
+
+  bool get isVipActive =>
+      isVip && (vipExpiresAt == null || vipExpiresAt!.isAfter(DateTime.now()));
+
+  bool get isAvailableNow =>
+      isAvailableToChat &&
+      (availableUntil == null || availableUntil!.isAfter(DateTime.now()));
+
+  bool get isBoostedNow =>
+      isBoosted &&
+      (boostExpiresAt == null || boostExpiresAt!.isAfter(DateTime.now()));
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> map) {
     return AppUser(
@@ -87,6 +110,13 @@ class AppUser {
       isAdmin: map['isAdmin'] ?? false,
       lastLoginAt: (map['lastLoginAt'] as Timestamp?)?.toDate(),
       isActive: map['isActive'] ?? true,
+      isVip: map['isVip'] ?? false,
+      vipExpiresAt: (map['vipExpiresAt'] as Timestamp?)?.toDate(),
+      isAvailableToChat: map['isAvailableToChat'] ?? false,
+      availableUntil: (map['availableUntil'] as Timestamp?)?.toDate(),
+      interestTags: List<String>.from(map['interestTags'] ?? []),
+      isBoosted: map['isBoosted'] ?? false,
+      boostExpiresAt: (map['boostExpiresAt'] as Timestamp?)?.toDate(),
     );
   }
 
@@ -120,6 +150,13 @@ class AppUser {
       if (isAdmin) 'isAdmin': isAdmin,
       if (lastLoginAt != null) 'lastLoginAt': Timestamp.fromDate(lastLoginAt!),
       if (!isActive) 'isActive': isActive,
+      if (isVip) 'isVip': isVip,
+      if (vipExpiresAt != null) 'vipExpiresAt': Timestamp.fromDate(vipExpiresAt!),
+      'isAvailableToChat': isAvailableToChat,
+      if (availableUntil != null) 'availableUntil': Timestamp.fromDate(availableUntil!),
+      'interestTags': interestTags,
+      if (isBoosted) 'isBoosted': isBoosted,
+      if (boostExpiresAt != null) 'boostExpiresAt': Timestamp.fromDate(boostExpiresAt!),
     };
   }
 
@@ -138,6 +175,13 @@ class AppUser {
     String? hobby,
     String? habit,
     String? status,
+    bool? isVip,
+    DateTime? vipExpiresAt,
+    bool? isAvailableToChat,
+    DateTime? availableUntil,
+    List<String>? interestTags,
+    bool? isBoosted,
+    DateTime? boostExpiresAt,
   }) {
     return AppUser(
       uid: uid,
@@ -163,6 +207,13 @@ class AppUser {
       isAdmin: isAdmin,
       lastLoginAt: lastLoginAt,
       isActive: isActive,
+      isVip: isVip ?? this.isVip,
+      vipExpiresAt: vipExpiresAt ?? this.vipExpiresAt,
+      isAvailableToChat: isAvailableToChat ?? this.isAvailableToChat,
+      availableUntil: availableUntil ?? this.availableUntil,
+      interestTags: interestTags ?? this.interestTags,
+      isBoosted: isBoosted ?? this.isBoosted,
+      boostExpiresAt: boostExpiresAt ?? this.boostExpiresAt,
     );
   }
 }

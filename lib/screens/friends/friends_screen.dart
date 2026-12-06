@@ -35,48 +35,55 @@ class _FriendsScreenState extends State<FriendsScreen> with SingleTickerProvider
   }
 
   void _showMenu(BuildContext context, AppUser user, {bool canFollow = false}) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    final RenderBox button = context.findRenderObject() as RenderBox;
+    final RenderBox overlay = Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
       ),
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.person_outline, color: AppColors.maroon),
-              title: const Text('See Profile'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileScreen(uid: user.uid)));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.chat_bubble_outline, color: AppColors.pink),
-              title: const Text('Message'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUser: user)));
-              },
-            ),
-            if (canFollow)
-              ListTile(
-                leading: const Icon(Icons.person_add_outlined, color: AppColors.maroon),
-                title: const Text('Follow Back'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _firestore.toggleFollow(_myUid, user.uid);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+      Offset.zero & overlay.size,
     );
+
+    showMenu<String>(
+      context: context,
+      position: position,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 8,
+      items: [
+        const PopupMenuItem(value: 'profile', child: Row(
+          children: [
+            Icon(Icons.person_outline, color: AppColors.maroon, size: 20),
+            SizedBox(width: 12),
+            Text('See Profile'),
+          ],
+        )),
+        const PopupMenuItem(value: 'message', child: Row(
+          children: [
+            Icon(Icons.chat_bubble_outline, color: AppColors.pink, size: 20),
+            SizedBox(width: 12),
+            Text('Message'),
+          ],
+        )),
+        if (canFollow)
+          const PopupMenuItem(value: 'follow', child: Row(
+            children: [
+              Icon(Icons.person_add_outlined, color: AppColors.maroon, size: 20),
+              SizedBox(width: 12),
+              Text('Follow Back'),
+            ],
+          )),
+      ],
+    ).then((value) {
+      if (!context.mounted) return;
+      if (value == 'profile') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileScreen(uid: user.uid)));
+      } else if (value == 'message') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUser: user)));
+      } else if (value == 'follow') {
+        _firestore.toggleFollow(_myUid, user.uid);
+      }
+    });
   }
 
   Widget _buildList(Stream<List<AppUser>> stream, String emptyMsg, {bool canFollow = false}) {
@@ -130,17 +137,19 @@ class _FriendsScreenState extends State<FriendsScreen> with SingleTickerProvider
                   user.city.isNotEmpty ? user.city : user.username,
                   style: const TextStyle(color: AppColors.mutedText, fontSize: 13),
                 ),
-                trailing: GestureDetector(
-                  onTap: () => _showMenu(context, user, canFollow: canFollow),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.maroon,
-                      boxShadow: glowShadow(blur: 8, spread: 0),
+                trailing: Builder(
+                  builder: (btnCtx) => GestureDetector(
+                    onTap: () => _showMenu(btnCtx, user, canFollow: canFollow),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.maroon,
+                        boxShadow: glowShadow(blur: 8, spread: 0),
+                      ),
+                      child: const Icon(Icons.more_vert, color: AppColors.pink, size: 20),
                     ),
-                    child: const Icon(Icons.more_vert, color: AppColors.pink, size: 20),
                   ),
                 ),
               );

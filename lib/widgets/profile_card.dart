@@ -126,25 +126,24 @@ class ProfileCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Status badge
-                    if (user.status.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: AppColors.pink,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.pink.withValues(alpha: 0.5),
-                              blurRadius: 10,
-                              spreadRadius: 1,
-                            ),
+                    // Badges row
+                    if (user.status.isNotEmpty || user.isAvailableNow || user.isVipActive || user.isBoostedNow)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (user.isBoostedNow)
+                              _badge('⚡ Boosted', const Color(0xFFFF9800)),
+                            if (user.isVipActive)
+                              _badge('⭐ VIP', Colors.amber),
+                            if (user.isAvailableNow)
+                              _badge('🟢 Available', const Color(0xFF2ECC71)),
+                            if (user.status.isNotEmpty)
+                              _badge(user.status, AppColors.pink),
                           ],
                         ),
-                        child: Text(user.status,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
 
                     // Name + country flag
@@ -284,6 +283,26 @@ class ProfileCard extends StatelessWidget {
         ),
         child: Icon(icon, color: Colors.white, size: 24),
       ),
+    );
+  }
+
+  Widget _badge(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.5),
+            blurRadius: 8,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Text(label,
+          style: const TextStyle(
+              color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
     );
   }
 

@@ -35,6 +35,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Uint8List? _localImageBytes;
   bool _saving = false;
   bool _uploadingPhoto = false;
+  List<String> _interestTags = [];
+
+  static const List<String> _allTags = [
+    'Language Practice', 'Travel Tips', 'Gaming',
+    'Serious Dating', 'Just Venting', 'Music', 'Fitness', 'Tech',
+  ];
 
   @override
   void initState() {
@@ -54,6 +60,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _habit = u.habit.isNotEmpty ? u.habit : null;
     _status = u.status.isNotEmpty ? u.status : null;
     _country = u.country.isNotEmpty ? u.country : null;
+    _interestTags = List<String>.from(u.interestTags);
   }
 
   Future<void> _pickAndUpload() async {
@@ -105,6 +112,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'habit': _habit ?? '',
         'status': _status ?? '',
         'country': _country ?? '',
+        'interestTags': _interestTags,
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -144,6 +152,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               _dropdown('Habit', _habit, ProfileOptions.habits, (v) => setState(() => _habit = v)),
               _dropdown('Status', _status, ProfileOptions.statuses, (v) => setState(() => _status = v)),
               CustomTextField(controller: _bio, label: 'Bio', icon: Icons.notes_outlined),
+              const SizedBox(height: 8),
+              _interestTagsPicker(),
               const SizedBox(height: 20),
               PrimaryButton(label: 'Save Changes', loading: _saving, onPressed: _save),
             ],
@@ -203,6 +213,50 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         items: options.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
         onChanged: onChanged,
       ),
+    );
+  }
+
+  Widget _interestTagsPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Interest Tags',
+            style: TextStyle(
+                color: AppColors.mutedText, fontSize: 13, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _allTags.map((tag) {
+            final selected = _interestTags.contains(tag);
+            return GestureDetector(
+              onTap: () => setState(() {
+                if (selected) {
+                  _interestTags.remove(tag);
+                } else {
+                  _interestTags.add(tag);
+                }
+              }),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.maroon : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: selected ? AppColors.maroon : Colors.grey.shade300),
+                ),
+                child: Text(tag,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: selected ? Colors.white : AppColors.mutedText,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.normal)),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 }

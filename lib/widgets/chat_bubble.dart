@@ -3,12 +3,13 @@ import 'package:intl/intl.dart';
 import 'package:just_audio/just_audio.dart';
 import '../core/theme/app_theme.dart';
 import '../models/chat_message.dart';
+import '../services/translation_service.dart';
 
-class ChatBubble extends StatelessWidget {
+class ChatBubble extends StatefulWidget {
   final ChatMessage message;
   final bool isMe;
-  final VoidCallback? onOptions;
   final VoidCallback? onReply;
+  final void Function(BuildContext)? onOptions;
   final String senderPhotoUrl;
   final String senderName;
 
@@ -22,26 +23,40 @@ class ChatBubble extends StatelessWidget {
     this.senderName = '',
   });
 
-  // Sender side: single tick = sent, double blue = read by receiver.
-  // Receiver side: double grey ticks = message received/delivered.
-  List<Widget> _buildTicks() {
-    if (!isMe) {
-      // Receiver sees double grey ticks to confirm delivery
-      return [
-        const SizedBox(width: 4),
-        Stack(
-          children: [
-            Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.6)),
-            Padding(
-              padding: const EdgeInsets.only(left: 5),
-              child: Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.6)),
-            ),
-          ],
-        ),
-      ];
+  @override
+  State<ChatBubble> createState() => _ChatBubbleState();
+}
+
+class _ChatBubbleState extends State<ChatBubble> {
+  String? _translated;
+  bool _translating = false;
+  bool _showTranslation = false;
+
+  Future<void> _translate() async {
+    if (_translated != null) {
+      setState(() => _showTranslation = !_showTranslation);
+      return;
     }
-    if (message.read) {
-      // Sender: double blue ticks = receiver has read it
+    setState(() => _translating = true);
+    final result = await TranslationService.translate(widget.message.text);
+    if (!mounted) return;
+    if (result != null) {
+      setState(() {
+        _translating = false;
+        _translated = result;
+        _showTranslation = true;
+      });
+    } else {
+      // Failed or already English — reset so user can retry
+      setState(() => _translating = false);
+    }
+  }
+
+  // single grey tick = sent (read: false), double blue = opened by other person (read: true).
+  // Only shown on messages I sent (isMe = true).
+  List<Widget> _buildTicks() {
+    if (!widget.isMe) return [];
+    if (widget.message.read) {
       return [
         const SizedBox(width: 4),
         Stack(
@@ -55,7 +70,6 @@ class ChatBubble extends StatelessWidget {
         ),
       ];
     }
-    // Sender: single white tick = sent, not yet read
     return [
       const SizedBox(width: 4),
       Icon(Icons.check, size: 12, color: Colors.white.withValues(alpha: 0.7)),
@@ -64,7 +78,10 @@ class ChatBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
     final time = message.sentAt != null ? DateFormat('HH:mm').format(message.sentAt!) : '';
+    final canTranslate = !isMe && message.text.isNotEmpty;
 
     final bubble = Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -79,105 +96,153 @@ class ChatBubble extends StatelessWidget {
           bottomRight: Radius.circular(isMe ? 4 : 18),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (message.replyToId.isNotEmpty) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(10),
-                border: Border(
-                  left: BorderSide(color: Colors.white.withValues(alpha: 0.7), width: 3),
+      child: IntrinsicWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (message.replyToId.isNotEmpty) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border(
+                    left: BorderSide(color: Colors.white.withValues(alpha: 0.7), width: 3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      message.replyToSender,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message.replyToText.isNotEmpty ? message.replyToText : '📎 Media',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.75),
+                        fontSize: 12,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+            if (message.mediaType == 'image' && message.mediaUrl.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(message.mediaUrl, width: 200, fit: BoxFit.cover),
+              ),
+            if (message.mediaType == 'video' && message.mediaUrl.isNotEmpty)
+              _VideoThumb(url: message.mediaUrl),
+            if (message.mediaType == 'audio' && message.mediaUrl.isNotEmpty)
+              _AudioPlayer(url: message.mediaUrl),
+            if (message.mediaType == 'doc' && message.mediaUrl.isNotEmpty)
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    message.replyToSender,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+                  const Icon(Icons.insert_drive_file_outlined, color: Colors.white70, size: 20),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      message.mediaUrl.split('/').last.split('?').first,
+                      style: const TextStyle(color: Colors.white, fontSize: 13, decoration: TextDecoration.underline),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    message.replyToText.isNotEmpty ? message.replyToText : '📎 Media',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
-            ),
-          ],
-          if (message.mediaType == 'image' && message.mediaUrl.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.network(message.mediaUrl, width: 200, fit: BoxFit.cover),
-            ),
-          if (message.mediaType == 'video' && message.mediaUrl.isNotEmpty)
-            _VideoThumb(url: message.mediaUrl),
-          if (message.mediaType == 'audio' && message.mediaUrl.isNotEmpty)
-            _AudioPlayer(url: message.mediaUrl),
-          if (message.mediaType == 'doc' && message.mediaUrl.isNotEmpty)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.insert_drive_file_outlined, color: Colors.white70, size: 20),
-                const SizedBox(width: 6),
-                Flexible(
+            if (message.text.isNotEmpty) ...[
+              if (message.mediaUrl.isNotEmpty) const SizedBox(height: 6),
+              Text(message.text,
+                  style: const TextStyle(color: Colors.white, fontSize: 15)),
+              if (_showTranslation && _translated != null) ...[
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                   child: Text(
-                    message.mediaUrl.split('/').last.split('?').first,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, decoration: TextDecoration.underline),
-                    overflow: TextOverflow.ellipsis,
+                    _translated!,
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic),
                   ),
                 ),
               ],
-            ),
-          if (message.text.isNotEmpty) ...[
-            if (message.mediaUrl.isNotEmpty) const SizedBox(height: 6),
-            Text(message.text, style: const TextStyle(color: Colors.white, fontSize: 15)),
-          ],
-          const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (message.edited)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Text('edited',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 10)),
+              if (canTranslate)
+                GestureDetector(
+                  onTap: _translate,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: _translating
+                        ? SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: Colors.white.withValues(alpha: 0.7)),
+                          )
+                        : Text(
+                            _showTranslation ? 'Hide translation' : 'Translate',
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 11,
+                                decoration: TextDecoration.underline,
+                                decorationColor:
+                                    Colors.white.withValues(alpha: 0.65)),
+                          ),
+                  ),
                 ),
-              if (time.isNotEmpty)
-                Text(time,
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 10)),
-              ..._buildTicks(),
             ],
-          ),
-        ],
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (message.edited)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Text('edited',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 10)),
+                  ),
+                if (time.isNotEmpty)
+                  Text(time,
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 10)),
+                ..._buildTicks(),
+              ],
+            ),
+          ],
+        ),
       ),
     );
 
-    final dotsBtn = onOptions != null
-        ? IconButton(
-            onPressed: onOptions,
-            icon: Icon(Icons.more_vert,
-                size: 18, color: AppColors.mutedText.withValues(alpha: 0.7)),
-            style: ButtonStyle(
-              overlayColor: WidgetStateProperty.all(Colors.transparent),
-              padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 4)),
-              minimumSize: WidgetStateProperty.all(Size.zero),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final dotsBtn = widget.onOptions != null
+        ? Builder(
+            builder: (btnCtx) => IconButton(
+              onPressed: () => widget.onOptions!(btnCtx),
+              icon: Icon(Icons.more_vert,
+                  size: 18, color: AppColors.mutedText.withValues(alpha: 0.7)),
+              style: ButtonStyle(
+                overlayColor: WidgetStateProperty.all(Colors.transparent),
+                padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 4)),
+                minimumSize: WidgetStateProperty.all(Size.zero),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           )
         : const SizedBox(width: 26);
@@ -195,15 +260,15 @@ class ChatBubble extends StatelessWidget {
             offset: const Offset(0, 2),
           ),
         ],
-        image: senderPhotoUrl.isNotEmpty
-            ? DecorationImage(image: NetworkImage(senderPhotoUrl), fit: BoxFit.cover)
+        image: widget.senderPhotoUrl.isNotEmpty
+            ? DecorationImage(image: NetworkImage(widget.senderPhotoUrl), fit: BoxFit.cover)
             : null,
         color: AppColors.mutedText,
       ),
-      child: senderPhotoUrl.isEmpty
+      child: widget.senderPhotoUrl.isEmpty
           ? Center(
               child: Text(
-                senderName.isNotEmpty ? senderName[0].toUpperCase() : '?',
+                widget.senderName.isNotEmpty ? widget.senderName[0].toUpperCase() : '?',
                 style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
               ),
             )
@@ -212,7 +277,7 @@ class ChatBubble extends StatelessWidget {
 
     return _SwipeToReply(
       isMe: isMe,
-      onReply: onReply,
+      onReply: widget.onReply,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
@@ -246,6 +311,7 @@ class ChatBubble extends StatelessWidget {
     );
   }
 }
+
 
 // ── Swipe-to-reply wrapper ────────────────────────────────────────────────────
 

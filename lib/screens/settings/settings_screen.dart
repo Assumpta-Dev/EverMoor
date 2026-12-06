@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../vip/vip_screen.dart';
 
 /// Replaces Settings.html. Password change is delegated to Firebase's
 /// "send password reset email" flow, which is the safe way to do it
@@ -16,6 +17,11 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _notifications = true;
 
+  String _formatDate(DateTime? dt) {
+    if (dt == null) return '';
+    return '${dt.day}/${dt.month}/${dt.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
@@ -26,6 +32,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          ListTile(
+            leading: const Icon(Icons.workspace_premium_rounded, color: Colors.amber),
+            title: const Text('VIP Membership',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              (auth.profile?.isVipActive ?? false)
+                  ? 'Active — expires ${_formatDate(auth.profile?.vipExpiresAt)}'
+                  : 'Unlock premium features',
+              style: TextStyle(
+                color: (auth.profile?.isVipActive ?? false)
+                    ? const Color(0xFF2ECC71)
+                    : AppColors.mutedText,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right, color: AppColors.maroon),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const VipScreen()),
+            ),
+          ),
+          const Divider(),
           ListTile(
             leading: const Icon(Icons.email_outlined, color: AppColors.maroon),
             title: const Text('Email'),

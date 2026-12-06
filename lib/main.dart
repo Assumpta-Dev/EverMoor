@@ -6,15 +6,9 @@ import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'screens/auth_gate.dart';
-import 'utils/ads_init.dart';
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  // Conditional import: on web this is a no-op stub; on Android/iOS it
-  // calls MobileAds.instance.initialize(). This prevents the white screen
-  // that google_mobile_ads causes on mobile browsers.
-  await initMobileAds();
   runApp(const EverMoorApp());
 }
 
